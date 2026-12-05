@@ -1,0 +1,334 @@
+// End-to-end check of the whole API against a RUNNING server (see README "End-to-end test").
+//
+//   npm run e2e                       # API_URL defaults to http://localhost:4000
+//   API_URL=http://localhost:4001 npm run e2e
+//
+// Every run creates its own users, patients and devices (unique emails / serials), so runs do not
+// depend on each other. Only the seeded admin account is reused, to register devices.
+// The script plays the dispenser itself (device API), so results do not depend on the simulator.
+// The missed-dose part waits for the scheduler: it runs when MISSED_GRACE_MIN (read from backend/.env,
+// the same file the API reads) is 5 or less, and takes about 2 + MISSED_GRACE_MIN minutes.
+import 'dotenv/config';
+
+const BASE = (process.env.API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'Admin12345!';
+const GRACE_MIN = Number(process.env.MISSED_GRACE_MIN ?? 60);
+const RUN_DOSE_TIMING = GRACE_MIN <= 5 && process.env.E2E_SKIP_WAIT !== '1';
+const TZ = 'Europe/Istanbul';
+
+let pass = 0;
+let fail = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+const log = (msg) => console.log(`[${new Date().toISOString().slice(11, 19)}Z] ${msg}`);
+
+async function req(method, path, { token, body, key, raw } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (key) headers['X-Device-Key'] = key;
+  if (body !== undefined || raw !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(BASE + path, {
+    method,
+    headers,
+    body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+  });
+  if (res.status === 429) {
+    console.error(`\nRate limit hit on ${method} ${path}. Restart the API (limits are in memory) or wait 15 minutes.`);
+    process.exit(2);
+  }
+  const text = await res.text();
+  let json;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = text;
+  }
+  return { status: res.status, body: json, headers: res.headers };
+}
+
+function check(name, cond, detail) {
+  if (cond) {
+    pass++;
+    console.log(`  ok   ${name}`);
+  } else {
+    fail++;
+    console.log(`  FAIL ${name}  ${detail === undefined ? '' : JSON.stringify(detail).slice(0, 400)}`);
+  }
+}
+
+/** Local 'HH:mm' (patient timezone) of a moment `msAhead` from now. */
+const localHHmm = (msAhead) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(
+    new Date(Date.now() + msAhead),
+  );
+
+async function register(tag, kind, role) {
+  const r = await req('POST', '/api/auth/register', {
+    body: { email: `e2e_${kind}_${tag}@example.com`, password: 'E2eTest12345!', name: `E2E ${kind} ${tag}`, role },
+  });
+  check(`register ${kind} (${role}) 201`, r.status === 201 && r.body.token, r.body);
+  return { token: r.body.token, patientId: r.body.patientId, name: `E2E ${kind} ${tag}`, headers: r.headers };
+}
+
+async function main() {
+  const health = await req('GET', '/health').catch((err) => ({ status: 0, body: String(err) }));
+  if (health.status !== 200) {
+    console.error(`API not reachable at ${BASE} (${health.status}): start it with "npm run dev".`);
+    process.exit(2);
+  }
+  const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  log(`API ${BASE}, run ${tag}, MISSED_GRACE_MIN=${GRACE_MIN}`);
+
+  // ---------------------------------------------------------------- auth
+  console.log('# auth');
+  const patient = await register(tag, 'patient', 'PATIENT');
+  check('patient registration returns patientId', !!patient.patientId);
+  check('register sets httpOnly cookie', (patient.headers.get('set-cookie') ?? '').includes('HttpOnly'));
+  const caregiver = await register(tag, 'caregiver', 'CAREGIVER');
+  const doctor = await register(tag, 'doctor', 'DOCTOR');
+  const stranger = await register(tag, 'stranger', 'PATIENT');
+  const P = patient.patientId;
+  check('duplicate email (case-insensitive) 409',
+    (await req('POST', '/api/auth/register', { body: { email: `E2E_DOCTOR_${tag}@example.com`, password: 'E2eTest12345!', name: 'x', role: 'DOCTOR' } })).status === 409);
+  check('self-register ADMIN 400',
+    (await req('POST', '/api/auth/register', { body: { email: `e2e_a_${tag}@example.com`, password: 'E2eTest12345!', name: 'x', role: 'ADMIN' } })).status === 400);
+  check('short password 400',
+    (await req('POST', '/api/auth/register', { body: { email: `e2e_b_${tag}@example.com`, password: 'short', name: 'x', role: 'DOCTOR' } })).status === 400);
+  check('malformed JSON 400', (await req('POST', '/api/auth/login', { raw: '{bad' })).status === 400);
+  const adminLogin = await req('POST', '/api/auth/login', { body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } });
+  check('admin login (seeded account)', adminLogin.status === 200 && adminLogin.body.token, adminLogin.body);
+  const admin = adminLogin.body?.token;
+  check('wrong password 401',
+    (await req('POST', '/api/auth/login', { body: { email: `e2e_patient_${tag}@example.com`, password: 'Wrong12345!' } })).status === 401);
+  const me = await req('GET', '/api/auth/me', { token: patient.token });
+  check('me returns user and patientId', me.status === 200 && me.body.patientId === P, me.body);
+  check('no token 401', (await req('GET', '/api/auth/me')).status === 401);
+  check('bad token 401', (await req('GET', '/api/patients', { token: 'x.y.z' })).status === 401);
+  check('logout 204', (await req('POST', '/api/auth/logout')).status === 204);
+
+  // ---------------------------------------------------------------- care links
+  console.log('# invites / care links');
+  const inv = await req('POST', `/api/patients/${P}/invite`, { token: patient.token, body: { relation: 'daughter' } });
+  check('patient creates invite', inv.status === 201 && inv.body.invite.inviteCode && inv.body.invite.canEdit === false, inv.body);
+  check('patient cannot accept 403', (await req('POST', '/api/care-links/accept', { token: stranger.token, body: { code: inv.body.invite.inviteCode } })).status === 403);
+  const acc = await req('POST', '/api/care-links/accept', { token: caregiver.token, body: { code: inv.body.invite.inviteCode.toLowerCase() } });
+  check('caregiver accepts (lowercase code)', acc.status === 200 && acc.body.careLink.patientId === P, acc.body);
+  check('code is one-time 400', (await req('POST', '/api/care-links/accept', { token: doctor.token, body: { code: inv.body.invite.inviteCode } })).status === 400);
+  check('viewer cannot invite 403', (await req('POST', `/api/patients/${P}/invite`, { token: caregiver.token, body: {} })).status === 403);
+  const inv2 = await req('POST', `/api/patients/${P}/invite`, { token: patient.token, body: { relation: 'doctor' } });
+  check('already linked 409', (await req('POST', '/api/care-links/accept', { token: caregiver.token, body: { code: inv2.body.invite.inviteCode } })).status === 409);
+  check('doctor accepts', (await req('POST', '/api/care-links/accept', { token: doctor.token, body: { code: inv2.body.invite.inviteCode } })).status === 200);
+  const links = await req('GET', `/api/patients/${P}/care-links`, { token: patient.token });
+  check('owner lists care links', links.status === 200 && links.body.careLinks.length === 2, links.body);
+  check('viewer cannot list care links 403', (await req('GET', `/api/patients/${P}/care-links`, { token: doctor.token })).status === 403);
+  const docLink = links.body.careLinks.find((l) => l.member?.role === 'DOCTOR');
+  check('stranger cannot delete link 404', (await req('DELETE', `/api/care-links/${docLink?.id}`, { token: stranger.token })).status === 404);
+  check('member removes own link 204', (await req('DELETE', `/api/care-links/${docLink?.id}`, { token: doctor.token })).status === 204);
+  check('removed doctor loses access 404', (await req('GET', `/api/patients/${P}`, { token: doctor.token })).status === 404);
+  const inv3 = await req('POST', `/api/patients/${P}/invite`, { token: patient.token, body: {} });
+  const pending = (await req('GET', `/api/patients/${P}/care-links`, { token: patient.token })).body.careLinks.find((l) => l.status === 'PENDING');
+  check('owner deletes pending invite 204', inv3.status === 201 && (await req('DELETE', `/api/care-links/${pending?.id}`, { token: patient.token })).status === 204);
+
+  // ---------------------------------------------------------------- patients
+  console.log('# patients');
+  const cgList = await req('GET', '/api/patients', { token: caregiver.token });
+  check('caregiver lists linked patient', cgList.status === 200 && cgList.body.patients.some((p) => p.id === P), cgList.body);
+  check('admin lists all patients', (await req('GET', '/api/patients', { token: admin })).body.patients?.some((p) => p.id === P));
+  check('owner GET patient', (await req('GET', `/api/patients/${P}`, { token: patient.token })).body.access === 'owner');
+  check('read-only caregiver is viewer', (await req('GET', `/api/patients/${P}`, { token: caregiver.token })).body.access === 'viewer');
+  check('stranger GET patient 404', (await req('GET', `/api/patients/${P}`, { token: stranger.token })).status === 404);
+  const rel = await req('POST', '/api/patients', { token: caregiver.token, body: { fullName: `E2E relative ${tag}` } });
+  check('caregiver creates relative 201', rel.status === 201, rel.body);
+  check('caregiver is editor of relative', (await req('GET', `/api/patients/${rel.body.patient?.id}`, { token: caregiver.token })).body.access === 'editor');
+  check('patient cannot create patient 403', (await req('POST', '/api/patients', { token: patient.token, body: { fullName: 'x' } })).status === 403);
+  check('bad timezone 400', (await req('POST', '/api/patients', { token: caregiver.token, body: { fullName: 'x', timezone: 'Mars/Olympus' } })).status === 400);
+
+  // ---------------------------------------------------------------- slot times
+  console.log('# slot times');
+  const st = await req('GET', `/api/patients/${P}/slot-times`, { token: caregiver.token });
+  check('GET slot-times (defaults)', st.status === 200 && st.body.slotTimes.MORNING === '08:00', st.body);
+  const put = await req('PUT', `/api/patients/${P}/slot-times`, { token: patient.token, body: { EVENING: '19:30' } });
+  check('PUT slot-times (partial)', put.status === 200 && put.body.slotTimes.EVENING === '19:30' && put.body.slotTimes.MORNING === '08:00', put.body);
+  check('viewer PUT slot-times 403', (await req('PUT', `/api/patients/${P}/slot-times`, { token: caregiver.token, body: { EVENING: '19:00' } })).status === 403);
+  check('invalid HH:mm 400', (await req('PUT', `/api/patients/${P}/slot-times`, { token: patient.token, body: { EVENING: '25:00' } })).status === 400);
+  check('unknown slot 400', (await req('PUT', `/api/patients/${P}/slot-times`, { token: patient.token, body: { LUNCH: '12:00' } })).status === 400);
+
+  // ---------------------------------------------------------------- medications / schedules
+  console.log('# medications / schedules');
+  const med = await req('POST', `/api/patients/${P}/medications`, { token: patient.token, body: { name: 'E2E vitamin', strength: '5 mg', compartmentSlot: 'EVENING' } });
+  check('create medication 201', med.status === 201, med.body);
+  const medId = med.body.medication?.id;
+  check('viewer cannot create medication 403', (await req('POST', `/api/patients/${P}/medications`, { token: caregiver.token, body: { name: 'x' } })).status === 403);
+  check('list medications', (await req('GET', `/api/patients/${P}/medications`, { token: caregiver.token })).body.medications?.some((m) => m.id === medId));
+  check('update medication', (await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { strength: '10 mg' } })).body.medication?.strength === '10 mg');
+  const sch = await req('POST', `/api/medications/${medId}/schedules`, { token: patient.token, body: { slot: 'NIGHT', doseAmount: 2, daysOfWeek: [6, 0, 1, 1] } });
+  check('create schedule 201 (days deduplicated, sorted)', sch.status === 201 && JSON.stringify(sch.body.schedule.daysOfWeek) === '[0,1,6]', sch.body);
+  const schId = sch.body.schedule?.id;
+  const dosesOf = async (id) => (await req('GET', `/api/patients/${P}/doses`, { token: patient.token })).body.doses.filter((d) => d.medication.id === id);
+  const d1 = await dosesOf(medId);
+  check('schedule generated future doses', d1.length >= 1 && d1.every((d) => d.slot === 'NIGHT' && d.doseAmount === 2), d1);
+  check('list schedules', (await req('GET', `/api/medications/${medId}/schedules`, { token: caregiver.token })).body.schedules?.length === 1);
+  check('endDate before startDate 400', (await req('POST', `/api/medications/${medId}/schedules`, { token: patient.token, body: { slot: 'NIGHT', startDate: '2026-12-10', endDate: '2026-12-01' } })).status === 400);
+  const upd = await req('PUT', `/api/schedules/${schId}`, { token: patient.token, body: { slot: 'EVENING' } });
+  check('update schedule keeps days', upd.status === 200 && upd.body.schedule.slot === 'EVENING' && JSON.stringify(upd.body.schedule.daysOfWeek) === '[0,1,6]', upd.body);
+  const d2 = await dosesOf(medId);
+  check('doses regenerated for the new slot', d2.length >= 1 && d2.every((d) => d.slot === 'EVENING'), d2);
+  check('delete schedule 204', (await req('DELETE', `/api/schedules/${schId}`, { token: patient.token })).status === 204);
+  check('future doses removed', (await dosesOf(medId)).length === 0);
+  check('deleted schedule 404', (await req('PUT', `/api/schedules/${schId}`, { token: patient.token, body: { doseAmount: 1 } })).status === 404);
+  check('delete medication 204', (await req('DELETE', `/api/medications/${medId}`, { token: patient.token })).status === 204);
+  check('deleted medication hidden', !(await req('GET', `/api/patients/${P}/medications`, { token: patient.token })).body.medications.some((m) => m.id === medId));
+
+  // A NIGHT medication used for the dose and device-error checks below
+  const night = await req('POST', `/api/patients/${P}/medications`, { token: patient.token, body: { name: 'E2E night pill' } });
+  await req('POST', `/api/medications/${night.body.medication.id}/schedules`, { token: patient.token, body: { slot: 'NIGHT' } });
+  const nightDoses = await dosesOf(night.body.medication.id);
+  check('night doses generated', nightDoses.length >= 2, nightDoses);
+
+  // ---------------------------------------------------------------- doses / adherence
+  console.log('# doses / confirm / adherence');
+  const farFuture = nightDoses.find((d) => new Date(d.scheduledAt).getTime() > Date.now() + 2 * 3600e3);
+  check('confirm dose not yet due 400', farFuture && (await req('POST', `/api/doses/${farFuture.id}/confirm`, { token: patient.token })).status === 400, farFuture);
+  check('stranger confirm 404', (await req('POST', `/api/doses/${nightDoses[0].id}/confirm`, { token: stranger.token })).status === 404);
+  check('viewer confirm 403', (await req('POST', `/api/doses/${nightDoses[0].id}/confirm`, { token: caregiver.token })).status === 403);
+  check('bad date range 400', (await req('GET', `/api/patients/${P}/doses?from=notadate`, { token: patient.token })).status === 400);
+  const adh = await req('GET', `/api/patients/${P}/adherence?days=7`, { token: caregiver.token });
+  check('adherence (7 days)', adh.status === 200 && adh.body.byDay.length === 7, adh.body);
+  check('adherence days=0 400', (await req('GET', `/api/patients/${P}/adherence?days=0`, { token: caregiver.token })).status === 400);
+
+  // ---------------------------------------------------------------- devices / pairing
+  console.log('# devices / pairing');
+  const devA = await req('POST', '/api/devices', { token: admin, body: { serial: `E2E-${tag}-A` } });
+  check('admin registers device (key shown once)', devA.status === 201 && devA.body.apiKey?.startsWith('dev_') && devA.body.pairingCode, devA.body);
+  const devB = await req('POST', '/api/devices', { token: admin, body: { serial: `E2E-${tag}-B` } });
+  check('non-admin cannot register device 403', (await req('POST', '/api/devices', { token: patient.token, body: { serial: `E2E-${tag}-X` } })).status === 403);
+  check('duplicate serial 409', (await req('POST', '/api/devices', { token: admin, body: { serial: `E2E-${tag}-A` } })).status === 409);
+  const keyA = devA.body.apiKey;
+  const serialA = devA.body.device.serial;
+  const pair = (token, body) => req('POST', '/api/devices/pair', { token, body });
+  check('unpaired device: schedule 409', (await req('GET', '/device/v1/schedule', { key: keyA })).status === 409);
+  check('unpaired device: heartbeat paired=false', (await req('POST', '/device/v1/heartbeat', { key: keyA, body: {} })).body.paired === false);
+  check('wrong pairing code 400', (await pair(patient.token, { serial: serialA, pairingCode: 'WRONGCODE', patientId: P })).status === 400);
+  check('viewer cannot pair 403', (await pair(caregiver.token, { serial: serialA, pairingCode: devA.body.pairingCode, patientId: P })).status === 403);
+  const p1 = await pair(patient.token, { serial: serialA, pairingCode: devA.body.pairingCode.toLowerCase(), patientId: P });
+  check('patient pairs device A (lowercase code)', p1.status === 200 && p1.body.paired === true, p1.body);
+  check('pairing the same device again is OK', (await pair(patient.token, { serial: serialA, pairingCode: devA.body.pairingCode, patientId: P })).status === 200);
+  check('used pairing code does not work for another patient 400', (await pair(stranger.token, { serial: serialA, pairingCode: devA.body.pairingCode, patientId: stranger.patientId })).status === 400);
+  const second = await pair(patient.token, { serial: devB.body.device.serial, pairingCode: devB.body.pairingCode, patientId: P });
+  check('second device for the same patient 409', second.status === 409 && second.body.error === 'This patient already has a paired device. Unpair it first.', second.body);
+  const view1 = await req('GET', `/api/patients/${P}/device`, { token: caregiver.token });
+  check('GET patient device shows A', view1.status === 200 && view1.body.paired === true && view1.body.serial === serialA, view1.body);
+
+  console.log('# unpair / re-pair');
+  check('viewer cannot unpair 403', (await req('DELETE', `/api/patients/${P}/device`, { token: caregiver.token })).status === 403);
+  const un = await req('DELETE', `/api/patients/${P}/device`, { token: patient.token });
+  const newCode = un.body?.unpaired?.[0]?.pairingCode;
+  check('unpair returns a NEW pairing code once', un.status === 200 && un.body.unpaired.length === 1 && un.body.unpaired[0].serial === serialA && newCode && newCode !== devA.body.pairingCode, un.body);
+  check('old device after unpair: schedule 409', (await req('GET', '/device/v1/schedule', { key: keyA })).status === 409);
+  check('old device after unpair: events 409', (await req('POST', '/device/v1/events', { key: keyA, body: { doseId: nightDoses[0].id, type: 'dispensed' } })).status === 409);
+  check('old device after unpair: heartbeat paired=false', (await req('POST', '/device/v1/heartbeat', { key: keyA, body: {} })).body.paired === false);
+  check('GET patient device after unpair: paired=false', (await req('GET', `/api/patients/${P}/device`, { token: patient.token })).body.paired === false);
+  check('unpair again 404', (await req('DELETE', `/api/patients/${P}/device`, { token: patient.token })).status === 404);
+  const p2 = await pair(patient.token, { serial: serialA, pairingCode: newCode, patientId: P });
+  check('re-pair with the new code', p2.status === 200 && p2.body.paired === true, p2.body);
+  check('re-paired device gets its schedule', (await req('GET', '/device/v1/schedule', { key: keyA })).status === 200);
+
+  // ---------------------------------------------------------------- device API
+  console.log('# device API');
+  check('no key 401', (await req('GET', '/device/v1/schedule')).status === 401);
+  check('wrong key 401', (await req('GET', '/device/v1/schedule', { key: 'dev_nope' })).status === 401);
+  const hb = await req('POST', '/device/v1/heartbeat', { key: keyA, body: { firmwareVersion: 'e2e-1.0', message: 'hello from e2e' } });
+  check('heartbeat', hb.status === 200 && hb.body.paired === true && hb.body.serverTime, hb.body);
+  const view2 = await req('GET', `/api/patients/${P}/device`, { token: patient.token });
+  check('device shows online + firmware', view2.body.online === true && view2.body.firmwareVersion === 'e2e-1.0', view2.body);
+  const sched = await req('GET', '/device/v1/schedule?hours=48', { key: keyA });
+  check('schedule shape (contract)', sched.status === 200 && sched.body.serverTime && sched.body.doses.length >= 1 &&
+    sched.body.doses.every((d) => d.doseId && d.scheduledAt && d.status && d.slot && d.amount && d.medication && 'strength' in d), sched.body);
+  check('schedule sorted oldest first', sched.body.doses.every((d, i, a) => i === 0 || a[i - 1].scheduledAt <= d.scheduledAt));
+  check('hours=500 400', (await req('GET', '/device/v1/schedule?hours=500', { key: keyA })).status === 400);
+  check('event unknown dose 404', (await req('POST', '/device/v1/events', { key: keyA, body: { doseId: 'nope', type: 'dispensed' } })).status === 404);
+  check('event bad type 400', (await req('POST', '/device/v1/events', { key: keyA, body: { doseId: 'x', type: 'exploded' } })).status === 400);
+  const err1 = await req('POST', '/device/v1/events', { key: keyA, body: { doseId: farFuture.id, type: 'error', errorCode: 'JAM' } });
+  check('error event -> ERROR', err1.body?.applied === true && err1.body.status === 'ERROR', err1.body);
+  check('repeated error event: applied=false', (await req('POST', '/device/v1/events', { key: keyA, body: { doseId: farFuture.id, type: 'error', errorCode: 'JAM' } })).body.applied === false);
+  const errNotes = (await req('GET', '/api/notifications', { token: caregiver.token })).body.notifications.filter((n) => n.doseEventId === farFuture.id);
+  check('caregiver notified of DEVICE_ERROR once', errNotes.length === 1 && errNotes[0].type === 'DEVICE_ERROR', errNotes);
+
+  // ---------------------------------------------------------------- dose timing
+  if (!RUN_DOSE_TIMING) {
+    console.log(
+      process.env.E2E_SKIP_WAIT === '1'
+        ? '# dose timing: SKIPPED (E2E_SKIP_WAIT=1)'
+        : `# dose timing: SKIPPED (MISSED_GRACE_MIN=${GRACE_MIN}; set it to 2 in backend/.env and restart the API to run it)`,
+    );
+    return;
+  }
+  console.log('# dose timing (reminder, dispensed, taken, missed)');
+  // MORNING moves to a clock minute 30-90 s from now (HH:mm drops the seconds); three medications share it:
+  //   A: device dispenses and the patient confirms  -> TAKEN on time
+  //   B: device dispenses, nobody confirms          -> MISSED (dispensedAt kept)
+  //   C: nothing happens                            -> reminder, MISSED, then confirmed late in the app
+  const slot = localHHmm(90_000);
+  await req('PUT', `/api/patients/${P}/slot-times`, { token: patient.token, body: { MORNING: slot } });
+  const meds = {};
+  for (const k of ['A', 'B', 'C']) {
+    const m = await req('POST', `/api/patients/${P}/medications`, { token: patient.token, body: { name: `E2E pill ${k}` } });
+    await req('POST', `/api/medications/${m.body.medication.id}/schedules`, { token: patient.token, body: { slot: 'MORNING' } });
+    const ds = (await dosesOf(m.body.medication.id)).sort((x, y) => x.scheduledAt.localeCompare(y.scheduledAt));
+    meds[k] = ds[0];
+  }
+  const due = new Date(meds.A.scheduledAt).getTime();
+  check(`three doses due at ${slot} (${meds.A.scheduledAt})`, ['B', 'C'].every((k) => meds[k].scheduledAt === meds.A.scheduledAt), meds);
+  const onDevice = (await req('GET', '/device/v1/schedule', { key: keyA })).body.doses.map((d) => d.doseId);
+  check('device schedule lists them', ['A', 'B', 'C'].every((k) => onDevice.includes(meds[k].id)));
+
+  log(`waiting until the doses are due (${Math.round((due - Date.now()) / 1000)} s)`);
+  await sleep(due - Date.now() + 2_000);
+  const ev = (doseId, type) => req('POST', '/device/v1/events', { key: keyA, body: { doseId, type, ts: new Date().toISOString() } });
+  check('A dispensed', (await ev(meds.A.id, 'dispensed')).body.status === 'DISPENSED');
+  check('A taken', (await ev(meds.A.id, 'taken')).body.status === 'TAKEN');
+  check('A taken again: applied=false', (await ev(meds.A.id, 'taken')).body.applied === false);
+  check('B dispensed', (await ev(meds.B.id, 'dispensed')).body.status === 'DISPENSED');
+
+  // The scheduler runs every minute; a dose is MISSED once it is more than MISSED_GRACE_MIN old.
+  const missedBy = due + (GRACE_MIN + 1) * 60_000 + 10_000;
+  log(`waiting for the scheduler to mark B and C missed (${Math.round((missedBy - Date.now()) / 1000)} s)`);
+  await sleep(missedBy - Date.now());
+
+  const now = Object.fromEntries((await req('GET', `/api/patients/${P}/doses`, { token: patient.token })).body.doses.map((d) => [d.id, d]));
+  const A = now[meds.A.id], B = now[meds.B.id], C = now[meds.C.id];
+  check('A TAKEN via DEVICE', A?.status === 'TAKEN' && A.confirmedVia === 'DEVICE' && A.dispensedAt, A);
+  check('B MISSED, dispensedAt kept', B?.status === 'MISSED' && B.dispensedAt, B);
+  check('C MISSED', C?.status === 'MISSED' && !C.dispensedAt, C);
+  check('late duplicate dispensed for B: still MISSED', (await ev(meds.B.id, 'dispensed')).body.status === 'MISSED');
+  check('error after MISSED: applied=false', (await ev(meds.B.id, 'error')).body.applied === false);
+
+  const pn = (await req('GET', '/api/notifications', { token: patient.token })).body.notifications;
+  check('patient got a REMINDER for C', pn.some((n) => n.type === 'REMINDER' && n.doseEventId === meds.C.id), pn.slice(0, 5));
+  const cn = (await req('GET', '/api/notifications?unread=1', { token: caregiver.token })).body.notifications;
+  const missedNotes = cn.filter((n) => n.type === 'MISSED_DOSE' && [meds.B.id, meds.C.id].includes(n.doseEventId));
+  check('caregiver got MISSED_DOSE for B and C, once each', missedNotes.length === 2, cn.slice(0, 5));
+
+  console.log('# notifications');
+  const note = missedNotes[0];
+  check('mark notification read 204', (await req('POST', `/api/notifications/${note?.id}/read`, { token: caregiver.token })).status === 204);
+  check('read again is idempotent 204', (await req('POST', `/api/notifications/${note?.id}/read`, { token: caregiver.token })).status === 204);
+  check("someone else's notification 404", (await req('POST', `/api/notifications/${missedNotes[1]?.id}/read`, { token: patient.token })).status === 404);
+  check('unread filter hides it', !(await req('GET', '/api/notifications?unread=1', { token: caregiver.token })).body.notifications.some((n) => n.id === note?.id));
+
+  console.log('# late confirmation and adherence');
+  const late = await req('POST', `/api/doses/${meds.C.id}/confirm`, { token: patient.token });
+  check('late app confirm of MISSED C -> TAKEN via APP', late.body?.applied === true && late.body.dose.status === 'TAKEN' && late.body.dose.confirmedVia === 'APP', late.body);
+  check('confirm again: applied=false', (await req('POST', `/api/doses/${meds.C.id}/confirm`, { token: patient.token })).body.applied === false);
+  const a1 = (await req('GET', `/api/patients/${P}/adherence?days=1`, { token: caregiver.token })).body;
+  check('adherence: A on time, C late, B missed -> 33.3%', a1.onTime === 1 && a1.late === 1 && a1.missed === 1 && a1.adherencePercent === 33.3, a1);
+}
+
+try {
+  await main();
+} catch (err) {
+  fail++;
+  console.error('\nE2E crashed:', err);
+}
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

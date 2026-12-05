@@ -1,0 +1,192 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PATIENT
+  CAREGIVER
+  DOCTOR
+  ADMIN
+}
+
+// The four compartments shown on the project poster.
+enum Slot {
+  MORNING
+  NOON
+  EVENING
+  NIGHT
+}
+
+enum DoseStatus {
+  SCHEDULED
+  DISPENSED
+  TAKEN
+  MISSED
+  SKIPPED
+  ERROR
+}
+
+enum LinkStatus {
+  PENDING
+  ACTIVE
+}
+
+enum ConfirmedVia {
+  DEVICE
+  APP
+}
+
+enum NotificationType {
+  REMINDER
+  MISSED_DOSE
+  DEVICE_ERROR
+}
+
+model User {
+  id             String         @id @default(uuid())
+  email          String         @unique
+  passwordHash   String
+  name           String
+  role           Role
+  createdAt      DateTime       @default(now())
+  patientProfile Patient?       @relation("PatientAccount")
+  careLinks      CareLink[]
+  notifications  Notification[]
+}
+
+// A person who takes medication. May have no login (managed by a caregiver).
+model Patient {
+  id          String       @id @default(uuid())
+  userId      String?      @unique
+  user        User?        @relation("PatientAccount", fields: [userId], references: [id])
+  fullName    String
+  timezone    String       @default("Europe/Istanbul")
+  createdById String
+  createdAt   DateTime     @default(now())
+  slotTimes   SlotTime[]
+  careLinks   CareLink[]
+  medications Medication[]
+  doseEvents  DoseEvent[]
+  devices     Device[]
+}
+
+// Who may see / edit a patient. PENDING rows are invitations (member not set yet).
+model CareLink {
+  id              String     @id @default(uuid())
+  patientId       String
+  patient         Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  memberUserId    String?
+  member          User?      @relation(fields: [memberUserId], references: [id], onDelete: Cascade)
+  relation        String     @default("caregiver")
+  canEdit         Boolean    @default(false)
+  status          LinkStatus @default(PENDING)
+  inviteCode      String?    @unique
+  inviteExpiresAt DateTime?
+  createdAt       DateTime   @default(now())
+
+  @@unique([patientId, memberUserId])
+  @@index([memberUserId])
+}
+
+// Local clock time (patient timezone) for each compartment name, e.g. MORNING = 08:00.
+model SlotTime {
+  patientId String
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  slot      Slot
+  localTime String
+
+  @@id([patientId, slot])
+}
+
+model Device {
+  id              String      @id @default(uuid())
+  serial          String      @unique
+  apiKeyHash      String      @unique
+  pairingCode     String?
+  patientId       String?
+  patient         Patient?    @relation(fields: [patientId], references: [id])
+  lastSeenAt      DateTime?
+  firmwareVersion String?
+  createdAt       DateTime    @default(now())
+  logs            DeviceLog[]
+}
+
+model DeviceLog {
+  id        String   @id @default(uuid())
+  deviceId  String
+  device    Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  level     String
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([deviceId, createdAt])
+}
+
+model Medication {
+  id              String     @id @default(uuid())
+  patientId       String
+  patient         Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  name            String
+  strength        String?
+  instructions    String?
+  compartmentSlot Slot?
+  active          Boolean    @default(true) // soft delete: history must survive
+  createdAt       DateTime   @default(now())
+  schedules       Schedule[]
+}
+
+model Schedule {
+  id           String      @id @default(uuid())
+  medicationId String
+  medication   Medication  @relation(fields: [medicationId], references: [id])
+  slot         Slot
+  doseAmount   Int         @default(1)
+  daysOfWeek   Int[] // 0 = Sunday ... 6 = Saturday
+  startDate    DateTime    @db.Date
+  endDate      DateTime?   @db.Date
+  active       Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  doseEvents   DoseEvent[]
+}
+
+// One concrete dose that is due at one moment. Single source of truth for adherence.
+model DoseEvent {
+  id             String        @id @default(uuid())
+  patientId      String
+  patient        Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  scheduleId     String
+  schedule       Schedule      @relation(fields: [scheduleId], references: [id])
+  scheduledAt    DateTime // always UTC
+  status         DoseStatus    @default(SCHEDULED)
+  dispensedAt    DateTime?
+  takenAt        DateTime?
+  confirmedVia   ConfirmedVia?
+  errorCode      String?
+  reminderSentAt DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([scheduleId, scheduledAt])
+  @@index([patientId, scheduledAt])
+  @@index([status, scheduledAt])
+}
+
+model Notification {
+  id         String           @id @default(uuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  doseEventId String?
+  type       NotificationType
+  message    String
+  channel    String           @default("IN_APP")
+  createdAt  DateTime         @default(now())
+  readAt     DateTime?
+
+  @@index([userId, createdAt])
+}
