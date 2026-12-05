@@ -185,7 +185,7 @@ function ScheduleForm({
         onChange={setEndDate}
         min={startDate}
       />
-      {localError && <ErrorBox error={new Error(localError)} />}
+      {localError && <ErrorBox error={localError} />}
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={pending}>
@@ -262,7 +262,7 @@ function MedicationCard({ med, canEdit, timezone }: { med: Medication; canEdit: 
   const [adding, setAdding] = useState(false);
 
   return (
-    <Card>
+    <Card label={med.name}>
       {editing ? (
         <>
           <h3 className="mb-3 text-2xl font-bold">{t('med.editTitle')}</h3>

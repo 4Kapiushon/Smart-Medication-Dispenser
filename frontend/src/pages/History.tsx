@@ -55,7 +55,7 @@ export default function HistoryPage() {
             <Button type="submit">{t('history.show')}</Button>
           </div>
         </form>
-        {rangeError && <ErrorBox error={new Error(rangeError)} />}
+        {rangeError && <ErrorBox error={rangeError} />}
       </Card>
 
       <QueryState query={doses}>
