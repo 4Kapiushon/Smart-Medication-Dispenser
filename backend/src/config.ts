@@ -36,18 +36,33 @@ if (vapidSet > 0 && vapidSet < 3) {
 const smtpHost = str('SMTP_HOST');
 const mailFrom = str('MAIL_FROM');
 
+function bool(key: string, fallback: boolean): boolean {
+  const raw = str(key);
+  if (raw === undefined) return fallback;
+  if (['1', 'true', 'yes'].includes(raw.toLowerCase())) return true;
+  if (['0', 'false', 'no'].includes(raw.toLowerCase())) return false;
+  throw new Error(`Environment variable ${key} must be 1/0 or true/false`);
+}
+
 export const config = {
   nodeEnv,
   isProd: nodeEnv === 'production',
   port: num('PORT', 4000),
   jwtSecret,
-  corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  // CORS is only needed when the web app is served from ANOTHER origin. In production the API
+  // serves the app itself (same origin), so CORS is off unless CORS_ORIGIN is set.
+  corsOrigin: process.env.CORS_ORIGIN === undefined ? (nodeEnv === 'production' ? undefined : 'http://localhost:5173') : str('CORS_ORIGIN'),
+  // Login cookie only over HTTPS. On by default in production (browsers also accept it on http://localhost).
+  cookieSecure: bool('COOKIE_SECURE', nodeEnv === 'production'),
+  // Built web app (frontend/dist) to serve, with SPA fallback. Unset = API only (development).
+  staticDir: str('STATIC_DIR'),
   trustProxy: num('TRUST_PROXY', 0),
   doseHorizonDays: num('DOSE_HORIZON_DAYS', 3),
   missedGraceMin: num('MISSED_GRACE_MIN', 60),
   onTimeWindowMin: num('ON_TIME_WINDOW_MIN', 60),
   confirmEarlyMin: num('CONFIRM_EARLY_MIN', 15),
   deviceOnlineSec: num('DEVICE_ONLINE_SEC', 180),
+  shutdownTimeoutMs: num('SHUTDOWN_TIMEOUT_MS', 10_000),
   // Public address of the web app, used for links in emails (e.g. https://dispenser.example.org)
   appUrl: str('APP_URL')?.replace(/\/$/, ''),
   push:

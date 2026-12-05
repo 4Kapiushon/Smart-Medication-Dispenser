@@ -23,11 +23,17 @@ export default defineConfig({
   projects: [
     // channel 'chromium' = full Chromium in new headless mode. The default headless shell always
     // reports Notification.permission as "denied", which would hide the real notification states.
-    { name: 'desktop', testIgnore: /push\.spec\.ts/, use: { ...devices['Desktop Chrome'], channel: 'chromium' } },
+    { name: 'desktop', testIgnore: /(push|prod)\.spec\.ts/, use: { ...devices['Desktop Chrome'], channel: 'chromium' } },
     {
       name: 'pwa',
       testMatch: /push\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], channel: 'chromium', baseURL: process.env.PREVIEW_URL ?? 'http://localhost:4173' },
+    },
+    // production Docker image (docs/deployment.md); skipped unless PROD_URL is set
+    {
+      name: 'prod',
+      testMatch: /prod\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], channel: 'chromium', baseURL: process.env.PROD_URL ?? 'http://localhost:8080' },
     },
   ],
   webServer: {

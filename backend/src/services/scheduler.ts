@@ -81,6 +81,15 @@ async function minuteTick(): Promise<void> {
 }
 
 let tasks: ScheduledTask[] = [];
+// Runs in progress, so a shutdown can wait for them before the database connection closes.
+const running = new Set<Promise<void>>();
+
+function track(name: string, fn: () => Promise<void>): Promise<void> {
+  const run = fn().catch((err) => console.error(`[scheduler] ${name} failed`, err));
+  running.add(run);
+  void run.finally(() => running.delete(run));
+  return run;
+}
 
 export function startScheduler(): void {
   // Guards stop a slow run from overlapping with the next one.
@@ -92,9 +101,7 @@ export function startScheduler(): void {
       if (minuteRunning) return;
       minuteRunning = true;
       try {
-        await minuteTick();
-      } catch (err) {
-        console.error('[scheduler] minute tick failed', err);
+        await track('minute tick', minuteTick);
       } finally {
         minuteRunning = false;
       }
@@ -106,9 +113,7 @@ export function startScheduler(): void {
       if (regenRunning) return;
       regenRunning = true;
       try {
-        await regenerateAll();
-      } catch (err) {
-        console.error('[scheduler] regenerate tick failed', err);
+        await track('regenerate tick', regenerateAll);
       } finally {
         regenRunning = false;
       }
@@ -116,11 +121,13 @@ export function startScheduler(): void {
   );
 
   // Fill the horizon right away at startup.
-  void regenerateAll().catch((err) => console.error('[scheduler] initial regenerate failed', err));
+  void track('initial regenerate', regenerateAll);
   console.log('[scheduler] started');
 }
 
-export function stopScheduler(): void {
+/** Stops the timers and waits until runs that already started have finished. */
+export async function stopScheduler(): Promise<void> {
   for (const t of tasks) t.stop();
   tasks = [];
+  while (running.size > 0) await Promise.allSettled([...running]);
 }
