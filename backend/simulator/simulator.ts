@@ -100,7 +100,9 @@ async function tick(): Promise<void> {
     }
     const res = await call('/device/v1/schedule?hours=48');
     if (res.status === 409) {
-      log('device is not paired with a patient yet. Pair it in the app (POST /api/devices/pair).');
+      // Not paired (or unpaired in the app): forget the old patient's schedule, never dispense from it.
+      cache = [];
+      log('device is not paired with a patient. Pair it in the app (POST /api/devices/pair).');
     } else if (res.ok) {
       const data = (await res.json()) as { doses: Dose[] };
       cache = data.doses;

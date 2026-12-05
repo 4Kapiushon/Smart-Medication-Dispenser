@@ -18,6 +18,20 @@ The key is generated when the device is registered by an admin (shown once) and 
 
 Base URL: `https://<server>/device/v1` (HTTPS only in production). **[CONFIRM]** the device can do TLS/HTTPS.
 
+## Pairing (web app side, for reference)
+
+The device itself never pairs; a user does it in the web app with the serial and the pairing code
+(printed on the box).
+
+- **One device per patient** (patient safety: two paired devices would both release the same dose).
+  `POST /api/devices/pair` returns `409` "This patient already has a paired device. Unpair it first."
+  when the patient already has a different device. Pairing the same device with the same patient again is OK.
+- A pairing code works once. `DELETE /api/patients/:id/device` unpairs and issues a **new** pairing code,
+  shown once in the response, so the device can be paired again (same or another patient).
+- After unpairing, the device keeps authenticating with its key, but `GET /schedule` and `POST /events`
+  return `409` and the heartbeat says `"paired": false` until it is paired again. The firmware should then
+  stop dispensing from its cached schedule. **[CONFIRM]** what the device shows in this state.
+
 ## Endpoints
 
 ### `GET /device/v1/schedule?hours=48`
