@@ -79,6 +79,14 @@ async function main() {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   log(`API ${BASE}, run ${tag}, MISSED_GRACE_MIN=${GRACE_MIN}`);
 
+  // ---------------------------------------------------------------- config
+  console.log('# config');
+  const cfg = await req('GET', '/api/config');
+  check('GET /api/config is public and has the timing rules',
+    cfg.status === 200 && ['confirmEarlyMin', 'onTimeWindowMin', 'missedGraceMin'].every((k) => Number.isFinite(cfg.body?.[k])), cfg.body);
+  const EARLY_MIN = cfg.body.confirmEarlyMin;
+  check('config missedGraceMin matches backend/.env', cfg.body.missedGraceMin === GRACE_MIN, cfg.body);
+
   // ---------------------------------------------------------------- auth
   console.log('# auth');
   const patient = await register(tag, 'patient', 'PATIENT');
@@ -161,6 +169,13 @@ async function main() {
   check('viewer cannot create medication 403', (await req('POST', `/api/patients/${P}/medications`, { token: caregiver.token, body: { name: 'x' } })).status === 403);
   check('list medications', (await req('GET', `/api/patients/${P}/medications`, { token: caregiver.token })).body.medications?.some((m) => m.id === medId));
   check('update medication', (await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { strength: '10 mg' } })).body.medication?.strength === '10 mg');
+  const withAll = await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { instructions: 'with food' } });
+  check('update keeps fields that are not sent', withAll.body.medication?.strength === '10 mg' && withAll.body.medication.instructions === 'with food' && withAll.body.medication.compartmentSlot === 'EVENING', withAll.body);
+  const cleared = await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { strength: null, instructions: null, compartmentSlot: null } });
+  check('null clears strength, instructions and compartment', cleared.status === 200 && cleared.body.medication.strength === null && cleared.body.medication.instructions === null && cleared.body.medication.compartmentSlot === null && cleared.body.medication.name === 'E2E vitamin', cleared.body);
+  await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { strength: '5 mg' } });
+  check('empty string also clears', (await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { strength: '' } })).body.medication?.strength === null);
+  check('name cannot be cleared 400', (await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { name: null } })).status === 400);
   const sch = await req('POST', `/api/medications/${medId}/schedules`, { token: patient.token, body: { slot: 'NIGHT', doseAmount: 2, daysOfWeek: [6, 0, 1, 1] } });
   check('create schedule 201 (days deduplicated, sorted)', sch.status === 201 && JSON.stringify(sch.body.schedule.daysOfWeek) === '[0,1,6]', sch.body);
   const schId = sch.body.schedule?.id;
@@ -192,6 +207,26 @@ async function main() {
   check('stranger confirm 404', (await req('POST', `/api/doses/${nightDoses[0].id}/confirm`, { token: stranger.token })).status === 404);
   check('viewer confirm 403', (await req('POST', `/api/doses/${nightDoses[0].id}/confirm`, { token: caregiver.token })).status === 403);
   check('bad date range 400', (await req('GET', `/api/patients/${P}/doses?from=notadate`, { token: patient.token })).status === 400);
+  // CONFIRM_EARLY_MIN window, on the stranger's own patient record (does not disturb the timing part)
+  {
+    const S = stranger.patientId;
+    const early = await req('POST', `/api/patients/${S}/medications`, { token: stranger.token, body: { name: 'E2E early pill' } });
+    const earlyId = early.body.medication.id;
+    const slots = { NOON: localHHmm((EARLY_MIN + 5) * 60_000) };
+    if (EARLY_MIN >= 6) slots.EVENING = localHHmm((EARLY_MIN - 4) * 60_000);
+    await req('PUT', `/api/patients/${S}/slot-times`, { token: stranger.token, body: slots });
+    for (const slot of Object.keys(slots)) {
+      await req('POST', `/api/medications/${earlyId}/schedules`, { token: stranger.token, body: { slot } });
+    }
+    const ds = (await req('GET', `/api/patients/${S}/doses`, { token: stranger.token })).body.doses.filter((d) => d.medication.id === earlyId);
+    const first = (slot) => ds.filter((d) => d.slot === slot).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0];
+    const tooEarly = await req('POST', `/api/doses/${first('NOON')?.id}/confirm`, { token: stranger.token });
+    check(`confirm ${EARLY_MIN + 5} min before the dose 400 (CONFIRM_EARLY_MIN=${EARLY_MIN})`, tooEarly.status === 400 && tooEarly.body.error === 'This dose is not due yet', tooEarly.body);
+    if (slots.EVENING) {
+      const ok = await req('POST', `/api/doses/${first('EVENING')?.id}/confirm`, { token: stranger.token });
+      check(`confirm ${EARLY_MIN - 4} min before the dose is accepted`, ok.status === 200 && ok.body.applied === true && ok.body.dose.status === 'TAKEN', ok.body);
+    }
+  }
   const adh = await req('GET', `/api/patients/${P}/adherence?days=7`, { token: caregiver.token });
   check('adherence (7 days)', adh.status === 200 && adh.body.byDay.length === 7, adh.body);
   check('adherence days=0 400', (await req('GET', `/api/patients/${P}/adherence?days=0`, { token: caregiver.token })).status === 400);
@@ -253,6 +288,18 @@ async function main() {
   check('repeated error event: applied=false', (await req('POST', '/device/v1/events', { key: keyA, body: { doseId: farFuture.id, type: 'error', errorCode: 'JAM' } })).body.applied === false);
   const errNotes = (await req('GET', '/api/notifications', { token: caregiver.token })).body.notifications.filter((n) => n.doseEventId === farFuture.id);
   check('caregiver notified of DEVICE_ERROR once', errNotes.length === 1 && errNotes[0].type === 'DEVICE_ERROR', errNotes);
+
+  // ---------------------------------------------------------------- admin KPIs
+  console.log('# admin KPIs');
+  check('patient GET /api/admin/kpis 403', (await req('GET', '/api/admin/kpis', { token: patient.token })).status === 403);
+  check('caregiver GET /api/admin/kpis 403', (await req('GET', '/api/admin/kpis', { token: caregiver.token })).status === 403);
+  check('no login GET /api/admin/kpis 401', (await req('GET', '/api/admin/kpis')).status === 401);
+  const kpi = await req('GET', '/api/admin/kpis', { token: admin });
+  const isSummary = (x) => x && Number.isInteger(x.count) && 'median' in x && 'p95' in x;
+  check('admin KPIs shape', kpi.status === 200 && kpi.body.days === 7 && isSummary(kpi.body.reminderDelaySec) && isSummary(kpi.body.apiResponseMs) && Array.isArray(kpi.body.adherence), kpi.body);
+  check('API response time has samples, median <= p95', kpi.body.apiResponseMs.count > 10 && kpi.body.apiResponseMs.median > 0 && kpi.body.apiResponseMs.median <= kpi.body.apiResponseMs.p95, kpi.body.apiResponseMs);
+  const myRow = kpi.body.adherence.find((a) => a.patientId === stranger.patientId);
+  check('adherence per patient lists the early-confirm patient', myRow && myRow.fullName && 'adherencePercent' in myRow, myRow);
 
   // ---------------------------------------------------------------- dose timing
   if (!RUN_DOSE_TIMING) {
@@ -322,6 +369,9 @@ async function main() {
   check('confirm again: applied=false', (await req('POST', `/api/doses/${meds.C.id}/confirm`, { token: patient.token })).body.applied === false);
   const a1 = (await req('GET', `/api/patients/${P}/adherence?days=1`, { token: caregiver.token })).body;
   check('adherence: A on time, C late, B missed -> 33.3%', a1.onTime === 1 && a1.late === 1 && a1.missed === 1 && a1.adherencePercent === 33.3, a1);
+  const k2 = (await req('GET', '/api/admin/kpis', { token: admin })).body;
+  check('KPI reminder delay measured (0-120 s)', k2.reminderDelaySec.count >= 1 && k2.reminderDelaySec.median >= 0 && k2.reminderDelaySec.p95 <= 120, k2.reminderDelaySec);
+  check('KPI adherence row for the patient = 33.3%', k2.adherence.find((a) => a.patientId === P)?.adherencePercent === 33.3, k2.adherence.find((a) => a.patientId === P));
 }
 
 try {

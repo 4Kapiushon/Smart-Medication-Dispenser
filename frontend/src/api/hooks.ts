@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { ApiError, api } from './client';
 import type {
   Adherence,
+  AppConfig,
   CareLink,
   DeviceInfo,
   Dose,
   Invite,
+  Kpis,
   Me,
   Medication,
   Notification,
@@ -77,6 +79,30 @@ export function useLogout() {
   });
 }
 
+// ---- server config ------------------------------------------------------------------------
+
+/** Timing rules of the server. Until it has loaded, the server defaults are assumed. */
+export const DEFAULT_CONFIG: AppConfig = { confirmEarlyMin: 15, onTimeWindowMin: 60, missedGraceMin: 60 };
+
+export function useAppConfig(): AppConfig {
+  const q = useQuery({
+    queryKey: ['config'],
+    queryFn: () => api<AppConfig>('GET', '/config'),
+    staleTime: Infinity,
+  });
+  return q.data ?? DEFAULT_CONFIG;
+}
+
+// ---- admin ---------------------------------------------------------------------------------
+
+export function useKpis() {
+  return useQuery({
+    queryKey: ['kpis'],
+    queryFn: () => api<Kpis>('GET', '/admin/kpis'),
+    refetchInterval: 60_000,
+  });
+}
+
 // ---- patients ------------------------------------------------------------------------------
 
 export function usePatients() {
@@ -145,11 +171,12 @@ export function useAdherence(patientId: string | undefined, days: number, poll =
 
 // ---- medications & schedules ---------------------------------------------------------------
 
+/** For an update, `null` clears a field and a missing key leaves it unchanged. */
 export interface MedicationInput {
   name: string;
-  strength?: string;
-  instructions?: string;
-  compartmentSlot?: Slot;
+  strength?: string | null;
+  instructions?: string | null;
+  compartmentSlot?: Slot | null;
 }
 
 export interface ScheduleInput {
@@ -185,7 +212,7 @@ export function useMedicationMutations(patientId: string | undefined) {
       onSuccess: done,
     }),
     update: useMutation({
-      mutationFn: ({ id, body }: { id: string; body: Partial<MedicationInput> & { compartmentSlot?: Slot } }) =>
+      mutationFn: ({ id, body }: { id: string; body: Partial<MedicationInput> }) =>
         api<{ medication: Medication }>('PUT', `/medications/${id}`, body),
       onSuccess: done,
     }),

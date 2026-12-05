@@ -4,19 +4,13 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { ah, HttpError } from '../lib/errors';
 import { requireAccess } from '../lib/permissions';
+import { medicationSchema } from '../lib/medicationSchema';
 import { localDateStr } from '../lib/time';
 import { regenerateForPatient } from '../services/doseGenerator';
 
 const router = Router();
 
 // ---- medications -------------------------------------------------------------------------
-
-const medicationSchema = z.object({
-  name: z.string().trim().min(1).max(100),
-  strength: z.string().trim().max(50).optional(),
-  instructions: z.string().trim().max(500).optional(),
-  compartmentSlot: z.nativeEnum(Slot).optional(),
-});
 
 router.get(
   '/patients/:id/medications',
@@ -55,6 +49,7 @@ router.put(
   ah(async (req, res) => {
     const med = await loadMedication(req.params.id);
     await requireAccess(req.user!, med.patientId, 'edit');
+    // null clears strength, instructions or compartmentSlot; a missing key leaves it unchanged
     const body = medicationSchema.partial().parse(req.body);
     const medication = await prisma.medication.update({ where: { id: med.id }, data: body });
     await regenerateForPatient(med.patientId); // name change does not affect times, but keeps things consistent
