@@ -1,4 +1,4 @@
-// End-to-end check of the whole API against a RUNNING server (see README "End-to-end test").
+// End-to-end check of the whole API against a RUNNING server (see docs/testing.md).
 //
 //   npm run e2e                       # API_URL defaults to http://localhost:4000
 //   API_URL=http://localhost:4001 npm run e2e
