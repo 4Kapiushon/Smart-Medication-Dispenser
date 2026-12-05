@@ -17,14 +17,16 @@ import medicationsRouter from './routes/medications';
 import notificationsRouter from './routes/notifications';
 import patientsRouter from './routes/patients';
 import pushRouter from './routes/push';
+import { cspDirectives, serveWebApp } from './webApp';
 
 export function createApp() {
   const app = express();
   if (config.trustProxy > 0) app.set('trust proxy', config.trustProxy);
   app.disable('x-powered-by');
 
-  app.use(helmet());
-  app.use(cors({ origin: config.corsOrigin, credentials: true }));
+  app.use(helmet({ contentSecurityPolicy: { useDefaults: false, directives: cspDirectives } }));
+  // Off when the web app is served from this same origin (production): see config.corsOrigin.
+  if (config.corsOrigin) app.use(cors({ origin: config.corsOrigin, credentials: true }));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
 
@@ -69,6 +71,9 @@ export function createApp() {
     adminRouter,
     pushRouter,
   );
+
+  // Production: the built web app on the same origin (no CORS, and the SameSite login cookie works).
+  if (config.staticDir) serveWebApp(app, config.staticDir);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
