@@ -17,22 +17,33 @@ This repository holds the **software side**: backend API, scheduler, device API,
 
 | Feature | State |
 |---|---|
-| Register / login, roles (patient, caregiver, doctor, admin) | built, **not yet run** |
-| Caregiver invite codes and care links | built, not yet run |
-| Medications, schedules, slot times (Morning/Noon/Evening/Night) | built, not yet run |
-| Dose generation, reminders, missed-dose detection | built, not yet run |
-| Adherence stats per day / period | built, not yet run |
-| Admin key figures: reminder delay, API response time, adherence per patient (`/admin`) | built, e2e tested |
-| Device API (`schedule`, `events`, `heartbeat`) + pairing | built, not yet run |
-| Device simulator | built, not yet run |
-| Unit tests for time zones, dose times, device state rules | **12 passing** |
-| Web Push (phone notifications) and email to caregivers | built, tested with mocked senders and in the browser; **not yet tried on real phones** (see [Phone notifications](#phone-notifications-web-push-and-email)) |
-| React web app (PWA): patient, caregiver, doctor and admin pages | built; browser walkthrough passing (`npm run test:e2e`) |
-| Production Docker image (API + web app + scheduler), Railway / Fly.io guide | built and tested locally with `docker-compose.prod.yml`; **not yet deployed to Railway/Fly** |
+| Register / login, roles (patient, caregiver, doctor, admin), change password | built, e2e tested, **live** |
+| Caregiver invite codes and care links | built, e2e tested |
+| Medications, schedules, slot times (Morning/Noon/Evening/Night) | built, e2e tested |
+| Dose generation, reminders, missed-dose detection | built, e2e tested |
+| Early-confirmation rule (`CONFIRM_EARLY_MIN=15`) | built, tested |
+| Adherence stats per day / period | built, e2e tested (late-after-missed bug fixed) |
+| Admin key figures: reminder delay, API response time, adherence per patient (`/admin`) | built, tested on the live site (API median about 19 ms) |
+| Device API (`schedule`, `events`, `heartbeat`) + pairing | built, e2e tested; one device per patient (409 otherwise) |
+| Device simulator | built, tested against the live HTTPS deployment |
+| Unit tests (`npm test` in `backend/`) | **43 passing** |
+| API end-to-end test (`npm run e2e`, including the dose-timing part) | **158 checks passing** |
+| Web Push (phone notifications) | built, tested on a real Android phone against the live deployment; **not yet tested on iPhone** (needs Add to Home Screen) |
+| Email to caregivers | built, tested with a mocked sender only; **not tested with real SMTP** |
+| React web app (PWA): patient, caregiver, doctor and admin pages | built; Playwright walkthrough passing (9 tests; the 3 phone-notification tests run only when the API has VAPID keys) |
+| Production Docker image (API + web app + scheduler) + Railway deployment | deployed and running on Railway, with `/health` and UptimeRobot monitoring |
+| Real hardware integration | **not done**; waiting on answers to the **[CONFIRM]** questions in [`docs/device-api-contract.md`](docs/device-api-contract.md) |
 | CSV/PDF export | not built |
-| Turkish UI | not built (all texts are in `frontend/src/i18n/en.ts`, ready for `tr.ts`) |
+| Turkish UI | not planned (English only, by decision) |
 
-"Not yet run" means the code was written without being able to install dependencies or start a database. Run the quick start below and report any error.
+Verified: everything above marked tested, on a local stack and on the live Railway deployment. Not yet verified: real dispenser hardware, push on iPhone, email over real SMTP.
+
+### Known assumptions (to agree with the Biomedical team)
+
+- `MISSED_GRACE_MIN=60`: a dose not confirmed within 60 minutes becomes MISSED.
+- `ON_TIME_WINDOW_MIN=60`: a dose taken within 60 minutes before or after its time (and before it would be MISSED) counts as on time.
+- `CONFIRM_EARLY_MIN=15`: "I took it" is accepted at most 15 minutes before the dose time.
+- Adherence badge: green at 90% or more, amber at 70% or more, red below 70%.
 
 ## Quick start
 
