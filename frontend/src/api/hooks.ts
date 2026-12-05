@@ -253,6 +253,13 @@ export function useSlotTimes(patientId: string | undefined) {
   });
 }
 
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (body: { currentPassword: string; newPassword: string }) =>
+      api<void>('POST', '/auth/change-password', body),
+  });
+}
+
 export function useSaveSlotTimes(patientId: string | undefined) {
   const qc = useQueryClient();
   return useMutation({

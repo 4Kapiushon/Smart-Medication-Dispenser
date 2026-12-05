@@ -115,6 +115,25 @@ async function main() {
   check('bad token 401', (await req('GET', '/api/patients', { token: 'x.y.z' })).status === 401);
   check('logout 204', (await req('POST', '/api/auth/logout')).status === 204);
 
+  console.log('# change password');
+  const pwUser = await register(tag, 'pwchange', 'DOCTOR');
+  const pwEmail = `e2e_pwchange_${tag}@example.com`;
+  const NEW_PW = 'E2eChanged12345!';
+  const changePw = (body, token = pwUser.token) => req('POST', '/api/auth/change-password', { token, body });
+  check('change password without login 401',
+    (await req('POST', '/api/auth/change-password', { body: { currentPassword: 'E2eTest12345!', newPassword: NEW_PW } })).status === 401);
+  const wrongCur = await changePw({ currentPassword: 'Wrong12345!', newPassword: NEW_PW });
+  check('change password: wrong current password 400', wrongCur.status === 400 && wrongCur.body.error === 'Current password is wrong', wrongCur.body);
+  const tooShort = await changePw({ currentPassword: 'E2eTest12345!', newPassword: 'Short1!' });
+  check('change password: new password too short 400', tooShort.status === 400 && tooShort.body.issues?.[0]?.path === 'newPassword', tooShort.body);
+  check('change password: same as current 400',
+    (await changePw({ currentPassword: 'E2eTest12345!', newPassword: 'E2eTest12345!' })).status === 400);
+  check('change password: success 204', (await changePw({ currentPassword: 'E2eTest12345!', newPassword: NEW_PW })).status === 204);
+  check('old password stops working 401',
+    (await req('POST', '/api/auth/login', { body: { email: pwEmail, password: 'E2eTest12345!' } })).status === 401);
+  const newLogin = await req('POST', '/api/auth/login', { body: { email: pwEmail, password: NEW_PW } });
+  check('new password works 200', newLogin.status === 200 && newLogin.body.token, newLogin.body);
+
   // ---------------------------------------------------------------- care links
   console.log('# invites / care links');
   const inv = await req('POST', `/api/patients/${P}/invite`, { token: patient.token, body: { relation: 'daughter' } });
