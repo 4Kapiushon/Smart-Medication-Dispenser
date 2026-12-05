@@ -75,6 +75,20 @@ export const en = {
   'auth.goRegister': 'Create one',
   'auth.goLogin': 'Sign in',
 
+  // account
+  'nav.account': 'Account',
+  'account.title': 'Account',
+  'account.intro': 'Change the password you use to sign in.',
+  'account.changePassword': 'Change password',
+  'account.currentPassword': 'Current password',
+  'account.newPassword': 'New password',
+  'account.newPasswordHint': '12 to 72 characters. Not the same as your current password.',
+  'account.repeatPassword': 'Repeat new password',
+  'account.mismatch': 'The two new passwords are not the same.',
+  'account.save': 'Change password',
+  'account.saving': 'Changing password…',
+  'account.saved': 'Your password was changed. Use the new password next time you sign in.',
+
   // dose status
   'status.SCHEDULED': 'Planned',
   'status.DISPENSED': 'Ready to take',

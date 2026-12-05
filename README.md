@@ -96,12 +96,14 @@ Frontend scripts (from `frontend/`):
 | `npm run dev` | dev server on :5173 with the `/api` proxy |
 | `npm run typecheck` / `npm run lint` | TypeScript and ESLint |
 | `npm run build` / `npm run preview` | production build in `dist/` (with service worker) and a local preview on :4173 |
-| `npm run test:e2e` | Playwright: walkthrough of every page as patient, doctor, caregivers and admin (project `desktop`, dev server :5173), and phone notifications in the built app (project `pwa`, `vite preview` on :4173, started automatically). Needs steps 1-4 running and a fresh `npm run seed`; the `pwa` tests are skipped unless the API has VAPID keys. First time: `npx playwright install chromium`. About 10 logins per run; the API allows 30 per 15 min per IP, so restart the API before a third run in a row. |
+| `npm run test:e2e` | Playwright: walkthrough of every page as patient, doctor, caregivers and admin, and changing the password on the Account page (project `desktop`, dev server :5173), and phone notifications in the built app (project `pwa`, `vite preview` on :4173, started automatically). Needs steps 1-4 running and a fresh `npm run seed`; the `pwa` tests are skipped unless the API has VAPID keys. First time: `npx playwright install chromium`. About 10 logins per run; the API allows 30 per 15 min per IP, so restart the API before a third run in a row. |
 
 In production the API serves the built web app itself (one origin), because the login cookie is
 `SameSite=Lax` and the app calls relative `/api` URLs. See [Production](#production).
 
 Tests: `npm test` (from `backend/`; unit tests, plus notifier tests against the development database that are skipped when it is not running). Type check: `npm run typecheck`. End-to-end: `npm run e2e` (see below).
+
+Every signed-in user (patient, caregiver, doctor, admin) can change their password on the **Account** page (`/account`, link in the menu).
 
 Demo accounts (development only, created by `npm run seed`): `admin@example.com`, `patient@example.com`,
 `caregiver@example.com`. Passwords are printed by the seed script. Never use them in production.
@@ -151,6 +153,7 @@ Web app, prefix `/api`, JWT in an httpOnly cookie or `Authorization: Bearer`:
 |---|---|---|
 | POST | `/auth/register`, `/auth/login`, `/auth/logout` | public; roles PATIENT, CAREGIVER, DOCTOR |
 | GET | `/auth/me` | |
+| POST | `/auth/change-password` | signed in, any role: `{ currentPassword, newPassword }`; new password 12-72 characters and different from the current one; 400 "Current password is wrong"; 204 on success; rate limited like login (30 per 15 min per IP). Other open sessions stay signed in until their token expires |
 | GET / POST | `/patients` | POST: caregiver registers a relative |
 | GET | `/patients/:id` | |
 | GET / PUT | `/patients/:id/slot-times` | `{ "MORNING": "08:00", ... }` |
