@@ -69,9 +69,14 @@ async function main() {
     });
   }
 
-  let deviceInfo = 'Device SIM-0001 already exists (its key was shown the first time you seeded).';
-  if (!(await prisma.device.findUnique({ where: { serial: 'SIM-0001' } }))) {
-    const apiKey = `dev_${randomToken(24)}`;
+  // The key is only stored as a hash, so an existing device gets a NEW key on every seed
+  // (development only): the DEVICE_KEY is never lost. Any running simulator must use the new key.
+  const apiKey = `dev_${randomToken(24)}`;
+  let deviceInfo: string;
+  if (await prisma.device.findUnique({ where: { serial: 'SIM-0001' } })) {
+    await prisma.device.update({ where: { serial: 'SIM-0001' }, data: { apiKeyHash: sha256Hex(apiKey) } });
+    deviceInfo = `Device SIM-0001 already existed: its key was rotated (the old key no longer works).\n  DEVICE_KEY=${apiKey}`;
+  } else {
     await prisma.device.create({
       data: { serial: 'SIM-0001', apiKeyHash: sha256Hex(apiKey), patientId: patient.id, pairingCode: randomCode(8) },
     });
