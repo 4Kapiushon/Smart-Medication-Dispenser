@@ -18,6 +18,24 @@ export interface TransitionRule {
   data: DoseUpdate;
 }
 
+/**
+ * Was a TAKEN dose taken on time? Within +/- `onTimeWindowMin` of the scheduled time, and not after
+ * the moment it would have become MISSED (`missedGraceMin`). The second condition matters when the
+ * grace period is shorter than the window: a dose already reported as missed and confirmed later
+ * counts as late (see docs/device-api-contract.md).
+ */
+export function isTakenOnTime(
+  scheduledAt: Date,
+  takenAt: Date | null,
+  onTimeWindowMin: number,
+  missedGraceMin: number,
+): boolean {
+  if (!takenAt) return false;
+  const diff = takenAt.getTime() - scheduledAt.getTime();
+  const lateLimitMin = Math.min(onTimeWindowMin, missedGraceMin);
+  return diff >= -onTimeWindowMin * 60_000 && diff <= lateLimitMin * 60_000;
+}
+
 export function deviceTransitions(type: DeviceEventType, ts: Date, errorCode?: string): TransitionRule[] {
   switch (type) {
     case 'dispensed':

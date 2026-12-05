@@ -65,6 +65,8 @@ router.get(
     await requireAccess(req.user!, req.params.id, 'view');
     const device = await prisma.device.findFirst({
       where: { patientId: req.params.id },
+      // a patient can have more than one paired device (e.g. a replacement): show the most recently seen
+      orderBy: [{ lastSeenAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
       select: { serial: true, lastSeenAt: true, firmwareVersion: true },
     });
     if (!device) {

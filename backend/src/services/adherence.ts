@@ -1,6 +1,7 @@
 import { DoseStatus } from '@prisma/client';
 import { config } from '../config';
 import { prisma } from '../db';
+import { isTakenOnTime } from '../lib/doseState';
 import { HttpError } from '../lib/errors';
 import { addDays, localDateStr, localToUtc } from '../lib/time';
 
@@ -17,7 +18,8 @@ interface DayStats {
  * Adherence over the last `days` local days (today included).
  *   resolved       = onTime + late + missed
  *   adherence %    = onTime / resolved
- * "onTime" = confirmed taken within +/- ON_TIME_WINDOW_MIN of the scheduled time.
+ * "onTime" = confirmed taken within +/- ON_TIME_WINDOW_MIN of the scheduled time, and not after the
+ * dose would have become MISSED (MISSED_GRACE_MIN).
  * Device ERROR doses and still-open doses (inside the grace period) are NOT held against the
  * patient. Exact definitions are an assumption: agree on them with Biomedical.
  */
@@ -44,17 +46,14 @@ export async function computeAdherence(patientId: string, days: number, now = ne
     byDay.set(date, { date, onTime: 0, late: 0, missed: 0, error: 0, pending: 0 });
   }
 
-  const windowMs = config.onTimeWindowMin * 60_000;
   for (const dose of doses) {
     const day = byDay.get(localDateStr(dose.scheduledAt, tz));
     if (!day) continue;
     switch (dose.status) {
-      case DoseStatus.TAKEN: {
-        const diff = dose.takenAt ? Math.abs(dose.takenAt.getTime() - dose.scheduledAt.getTime()) : Infinity;
-        if (diff <= windowMs) day.onTime++;
+      case DoseStatus.TAKEN:
+        if (isTakenOnTime(dose.scheduledAt, dose.takenAt, config.onTimeWindowMin, config.missedGraceMin)) day.onTime++;
         else day.late++;
         break;
-      }
       case DoseStatus.MISSED:
         day.missed++;
         break;
