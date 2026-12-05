@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { useChangePassword } from '../api/hooks';
-import { Button, Card, ErrorBox, PageTitle, SectionTitle, SuccessBox, TextField } from '../components/ui';
+import { useChangePassword, useMe } from '../api/hooks';
+import { Button, Card, ErrorBox, LinkButton, PageTitle, SectionTitle, SuccessBox, TextField } from '../components/ui';
 import { t } from '../i18n';
 
 /** Account settings for every role: change the sign-in password. */
 export default function AccountPage() {
   const change = useChangePassword();
+  const mustChange = useMe().data?.user.mustChangePassword ?? false;
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -39,6 +40,11 @@ export default function AccountPage() {
   return (
     <div>
       <PageTitle sub={t('account.intro')}>{t('account.title')}</PageTitle>
+      {mustChange && (
+        <div className="mb-6 rounded-2xl border-4 border-amber-700 bg-amber-50 p-5 text-xl font-semibold">
+          ⚠ {t('account.mustChange')}
+        </div>
+      )}
       <Card label={t('account.changePassword')}>
         <SectionTitle>{t('account.changePassword')}</SectionTitle>
         <form onSubmit={submit} className="max-w-xl">
@@ -73,7 +79,14 @@ export default function AccountPage() {
             onChange={edit(setRepeat)}
           />
           <ErrorBox error={mismatch ? t('account.mismatch') : change.error} />
-          {change.isSuccess && <SuccessBox>{t('account.saved')}</SuccessBox>}
+          {change.isSuccess && (
+            <>
+              <SuccessBox>{t('account.saved')}</SuccessBox>
+              <LinkButton to="/" className="mb-4">
+                {t('account.continue')}
+              </LinkButton>
+            </>
+          )}
           <Button type="submit" disabled={change.isPending}>
             {change.isPending ? t('account.saving') : t('account.save')}
           </Button>

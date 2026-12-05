@@ -13,6 +13,9 @@ export function RequireAuth({ roles, children }: { roles?: Role[]; children: Rea
     <QueryState query={me}>
       {!me.data ? (
         <Navigate to="/login" replace state={{ from: location.pathname }} />
+      ) : me.data.user.mustChangePassword && location.pathname !== '/account' ? (
+        // after an admin reset the API refuses everything else until the password is changed
+        <Navigate to="/account" replace />
       ) : roles && !roles.includes(me.data.user.role) ? (
         <Navigate to={homeFor(me.data.user.role)} replace />
       ) : (

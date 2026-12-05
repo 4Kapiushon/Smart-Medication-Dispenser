@@ -39,8 +39,9 @@ const loginSchema = z.object({
 // Compared when the email is unknown, so response time does not reveal which emails exist.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
-function publicUser(u: { id: string; email: string; name: string; role: string }) {
-  return { id: u.id, email: u.email, name: u.name, role: u.role };
+// Explicit fields only: never spread a User row into a response (it holds passwordHash).
+function publicUser(u: { id: string; email: string; name: string; role: string; mustChangePassword: boolean }) {
+  return { id: u.id, email: u.email, name: u.name, role: u.role, mustChangePassword: u.mustChangePassword };
 }
 
 router.post(
@@ -118,7 +119,8 @@ router.post(
       throw new HttpError(400, 'Current password is wrong');
     }
     const passwordHash = await bcrypt.hash(body.newPassword, 10);
-    await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+    // also ends a forced change after an admin reset
+    await prisma.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: false } });
     res.status(204).end();
   }),
 );

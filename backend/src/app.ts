@@ -6,6 +6,7 @@ import { config } from './config';
 import { prisma } from './db';
 import { ah } from './lib/errors';
 import { requireAuth } from './middleware/auth';
+import { requirePasswordUpToDate } from './middleware/passwordChange';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { recordResponseTime } from './middleware/responseTime';
 import adminRouter from './routes/admin';
@@ -63,6 +64,7 @@ export function createApp() {
   app.use(
     '/api',
     requireAuth,
+    requirePasswordUpToDate,
     patientsRouter,
     medicationsRouter,
     dosesRouter,

@@ -20,6 +20,7 @@ const TZ = 'Europe/Istanbul';
 
 let pass = 0;
 let fail = 0;
+const hashLeaks = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 const log = (msg) => console.log(`[${new Date().toISOString().slice(11, 19)}Z] ${msg}`);
 
@@ -38,6 +39,8 @@ async function req(method, path, { token, body, key, raw } = {}) {
     process.exit(2);
   }
   const text = await res.text();
+  // no response may ever carry a password hash (field name or a bcrypt hash such as "$2a$10$...")
+  if (/passwordHash|\$2[aby]\$\d\d\$/.test(text)) hashLeaks.push(`${method} ${path}`);
   let json;
   try {
     json = text ? JSON.parse(text) : null;
@@ -355,6 +358,52 @@ async function main() {
   const myRow = kpi.body.adherence.find((a) => a.patientId === stranger.patientId);
   check('adherence per patient lists the early-confirm patient', myRow && myRow.fullName && 'adherencePercent' in myRow, myRow);
 
+  // ---------------------------------------------------------------- admin: users
+  console.log('# admin users / reset password');
+  const adminId = adminLogin.body?.user?.id;
+  check('patient GET /api/admin/users 403', (await req('GET', '/api/admin/users', { token: patient.token })).status === 403);
+  check('caregiver GET /api/admin/users 403', (await req('GET', '/api/admin/users', { token: caregiver.token })).status === 403);
+  check('doctor GET /api/admin/users 403', (await req('GET', '/api/admin/users', { token: doctor.token })).status === 403);
+  check('no login GET /api/admin/users 401', (await req('GET', '/api/admin/users')).status === 401);
+  const users = await req('GET', '/api/admin/users', { token: admin });
+  const pwRow = users.body?.users?.find((u) => u.email === pwEmail);
+  check('admin lists users with id, name, email, role, createdAt',
+    users.status === 200 && pwRow && pwRow.id && pwRow.name && pwRow.role === 'DOCTOR' && !Number.isNaN(Date.parse(pwRow.createdAt)) && pwRow.mustChangePassword === false,
+    pwRow);
+  check('user list has exactly the allowed fields',
+    users.body?.users?.every((u) => Object.keys(u).sort().join() === 'createdAt,email,id,mustChangePassword,name,role'), users.body?.users?.[0]);
+  const resetUrl = (id) => `/api/admin/users/${id}/reset-password`;
+  check('patient cannot reset a password 403', (await req('POST', resetUrl(pwRow?.id), { token: patient.token })).status === 403);
+  check('caregiver cannot reset a password 403', (await req('POST', resetUrl(pwRow?.id), { token: caregiver.token })).status === 403);
+  const self = await req('POST', resetUrl(adminId), { token: admin });
+  check('admin cannot reset own password 400', self.status === 400 && /Change password/.test(self.body?.error), self.body);
+  check('reset unknown user 404', (await req('POST', resetUrl('00000000-0000-0000-0000-000000000000'), { token: admin })).status === 404);
+  const reset = await req('POST', resetUrl(pwRow?.id), { token: admin });
+  const temp = reset.body?.temporaryPassword;
+  // the temporary password itself is never printed, only its length
+  check('admin resets password: temporary password (16+ chars) returned once',
+    reset.status === 200 && typeof temp === 'string' && temp.length >= 16 && reset.body.user?.mustChangePassword === true,
+    { status: reset.status, length: temp?.length, user: reset.body?.user });
+  check('reset response is not cached', (reset.headers.get('cache-control') ?? '').includes('no-store'));
+  check('after reset the previous password fails 401',
+    (await req('POST', '/api/auth/login', { body: { email: pwEmail, password: NEW_PW } })).status === 401);
+  check('a session opened before the reset is held back 403',
+    (await req('GET', '/api/patients', { token: newLogin.body.token })).status === 403);
+  const tempLogin = await req('POST', '/api/auth/login', { body: { email: pwEmail, password: temp } });
+  check('temporary password signs in, with mustChangePassword', tempLogin.status === 200 && tempLogin.body.user?.mustChangePassword === true, tempLogin.body?.user);
+  const tt = tempLogin.body?.token;
+  const blocked = await req('GET', '/api/patients', { token: tt });
+  check('forced change: other API routes 403 "Password change required"', blocked.status === 403 && blocked.body?.error === 'Password change required', blocked.body);
+  check('forced change: /auth/me still works and says so', (await req('GET', '/api/auth/me', { token: tt })).body?.user?.mustChangePassword === true);
+  const RESET_NEW_PW = 'E2eAfterReset12345!';
+  check('forced change: new password accepted 204',
+    (await req('POST', '/api/auth/change-password', { token: tt, body: { currentPassword: temp, newPassword: RESET_NEW_PW } })).status === 204);
+  check('API works again after the change', (await req('GET', '/api/patients', { token: tt })).status === 200);
+  check('temporary password works only once 401',
+    (await req('POST', '/api/auth/login', { body: { email: pwEmail, password: temp } })).status === 401);
+  const afterLogin = await req('POST', '/api/auth/login', { body: { email: pwEmail, password: RESET_NEW_PW } });
+  check('new password signs in, flag cleared', afterLogin.status === 200 && afterLogin.body.user?.mustChangePassword === false, afterLogin.body?.user);
+
   // ---------------------------------------------------------------- dose timing
   if (!RUN_DOSE_TIMING) {
     console.log(
@@ -434,5 +483,6 @@ try {
   fail++;
   console.error('\nE2E crashed:', err);
 }
+check('no response contained passwordHash or a bcrypt hash', hashLeaks.length === 0, hashLeaks);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
