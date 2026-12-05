@@ -18,5 +18,6 @@
     "allowImportingTsExtensions": false,
     "isolatedModules": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/sw"]
 }

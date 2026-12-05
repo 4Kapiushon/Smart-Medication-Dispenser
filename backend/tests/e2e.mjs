@@ -9,6 +9,7 @@
 // The missed-dose part waits for the scheduler: it runs when MISSED_GRACE_MIN (read from backend/.env,
 // the same file the API reads) is 5 or less, and takes about 2 + MISSED_GRACE_MIN minutes.
 import 'dotenv/config';
+import { createECDH, randomBytes } from 'node:crypto';
 
 const BASE = (process.env.API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com';
@@ -231,6 +232,34 @@ async function main() {
   check('adherence (7 days)', adh.status === 200 && adh.body.byDay.length === 7, adh.body);
   check('adherence days=0 400', (await req('GET', `/api/patients/${P}/adherence?days=0`, { token: caregiver.token })).status === 400);
 
+  // ---------------------------------------------------------------- push subscriptions / settings
+  console.log('# push / notification settings');
+  const pk = await req('GET', '/api/push/public-key');
+  check('GET /api/push/public-key is public', pk.status === 200 && 'publicKey' in pk.body, pk.body);
+  const pushOn = typeof pk.body.publicKey === 'string';
+  log(`Web Push on this server: ${pushOn ? 'configured' : 'off (no VAPID keys)'}`);
+  // A fake browser subscription: the host does not exist, so a real send fails with a network error
+  // (logged by the API). That must never break the device API below.
+  // The keys are valid P-256 / 16-byte values, so web-push really tries to send.
+  const fakeSub = {
+    endpoint: `https://push.invalid/e2e-${tag}`,
+    keys: { p256dh: createECDH('prime256v1').generateKeys().toString('base64url'), auth: randomBytes(16).toString('base64url') },
+  };
+  check('subscribe without login 401', (await req('POST', '/api/push/subscribe', { body: fakeSub })).status === 401);
+  check('subscribe http:// endpoint 400', (await req('POST', '/api/push/subscribe', { token: caregiver.token, body: { ...fakeSub, endpoint: 'http://push.invalid/x' } })).status === 400);
+  check('subscribe without keys 400', (await req('POST', '/api/push/subscribe', { token: caregiver.token, body: { endpoint: fakeSub.endpoint } })).status === 400);
+  check('caregiver subscribes 201', (await req('POST', '/api/push/subscribe', { token: caregiver.token, body: fakeSub })).status === 201);
+  check('same subscription again is fine 201', (await req('POST', '/api/push/subscribe', { token: caregiver.token, body: fakeSub })).status === 201);
+  const settings = async (token) => (await req('GET', '/api/notification-settings', { token })).body;
+  const s1 = await settings(caregiver.token);
+  check('settings: defaults on, one device', s1.pushEnabled === true && s1.emailEnabled === true && s1.subscriptions === 1 && s1.emailApplies === true && s1.pushAvailable === pushOn, s1);
+  check('settings for a patient: email does not apply', (await settings(patient.token)).emailApplies === false);
+  const s2 = await req('PUT', '/api/notification-settings', { token: caregiver.token, body: { emailEnabled: false } });
+  check('switch email off', s2.status === 200 && s2.body.emailEnabled === false && s2.body.pushEnabled === true, s2.body);
+  check('unknown setting 400', (await req('PUT', '/api/notification-settings', { token: caregiver.token, body: { sms: true } })).status === 400);
+  check('wrong type 400', (await req('PUT', '/api/notification-settings', { token: caregiver.token, body: { pushEnabled: 'yes' } })).status === 400);
+  await req('PUT', '/api/notification-settings', { token: caregiver.token, body: { emailEnabled: true } });
+
   // ---------------------------------------------------------------- devices / pairing
   console.log('# devices / pairing');
   const devA = await req('POST', '/api/devices', { token: admin, body: { serial: `E2E-${tag}-A` } });
@@ -288,6 +317,12 @@ async function main() {
   check('repeated error event: applied=false', (await req('POST', '/device/v1/events', { key: keyA, body: { doseId: farFuture.id, type: 'error', errorCode: 'JAM' } })).body.applied === false);
   const errNotes = (await req('GET', '/api/notifications', { token: caregiver.token })).body.notifications.filter((n) => n.doseEventId === farFuture.id);
   check('caregiver notified of DEVICE_ERROR once', errNotes.length === 1 && errNotes[0].type === 'DEVICE_ERROR', errNotes);
+  await sleep(1500); // the push attempt runs in the background
+  check('failed push (network error) keeps the subscription', (await settings(caregiver.token)).subscriptions === 1);
+  check("someone else cannot remove the subscription", (await req('DELETE', '/api/push/subscribe', { token: stranger.token, body: { endpoint: fakeSub.endpoint } })).status === 204 && (await settings(caregiver.token)).subscriptions === 1);
+  check('unsubscribe 204', (await req('DELETE', '/api/push/subscribe', { token: caregiver.token, body: { endpoint: fakeSub.endpoint } })).status === 204);
+  check('subscription gone', (await settings(caregiver.token)).subscriptions === 0);
+  check('API still healthy after the failed push', (await req('GET', '/health')).status === 200);
 
   // ---------------------------------------------------------------- admin KPIs
   console.log('# admin KPIs');

@@ -18,6 +18,24 @@ if (nodeEnv === 'production' && jwtSecret.length < 32) {
   throw new Error('JWT_SECRET must be at least 32 characters in production.');
 }
 
+function str(key: string): string | undefined {
+  const raw = process.env[key]?.trim();
+  return raw ? raw : undefined;
+}
+
+// Web Push is on only when all three VAPID values are set (generate them with `npm run vapid`).
+const vapidPublicKey = str('VAPID_PUBLIC_KEY');
+const vapidPrivateKey = str('VAPID_PRIVATE_KEY');
+const vapidSubject = str('VAPID_SUBJECT');
+const vapidSet = [vapidPublicKey, vapidPrivateKey, vapidSubject].filter(Boolean).length;
+if (vapidSet > 0 && vapidSet < 3) {
+  throw new Error('Set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none of them.');
+}
+
+// Email is on only when SMTP_HOST and MAIL_FROM are set.
+const smtpHost = str('SMTP_HOST');
+const mailFrom = str('MAIL_FROM');
+
 export const config = {
   nodeEnv,
   isProd: nodeEnv === 'production',
@@ -30,4 +48,20 @@ export const config = {
   onTimeWindowMin: num('ON_TIME_WINDOW_MIN', 60),
   confirmEarlyMin: num('CONFIRM_EARLY_MIN', 15),
   deviceOnlineSec: num('DEVICE_ONLINE_SEC', 180),
+  // Public address of the web app, used for links in emails (e.g. https://dispenser.example.org)
+  appUrl: str('APP_URL')?.replace(/\/$/, ''),
+  push:
+    vapidSet === 3
+      ? { publicKey: vapidPublicKey!, privateKey: vapidPrivateKey!, subject: vapidSubject! }
+      : null,
+  mail:
+    smtpHost && mailFrom
+      ? {
+          host: smtpHost,
+          port: num('SMTP_PORT', 587),
+          user: str('SMTP_USER'),
+          pass: str('SMTP_PASS'),
+          from: mailFrom,
+        }
+      : null,
 };
