@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["src", "prisma/seed.ts", "simulator", "tests"]
+  "include": ["src", "prisma/seed.ts", "simulator", "scripts", "tests"]
 }

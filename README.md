@@ -26,10 +26,10 @@ This repository holds the **software side**: backend API, scheduler, device API,
 | Device API (`schedule`, `events`, `heartbeat`) + pairing | built, not yet run |
 | Device simulator | built, not yet run |
 | Unit tests for time zones, dose times, device state rules | **12 passing** |
-| Web Push / email delivery | **not built**: notifications are stored in-app only (see `services/notifier.ts`) |
+| Web Push (phone notifications) and email to caregivers | built, tested with mocked senders and in the browser; **not yet tried on real phones** (see [Phone notifications](#phone-notifications-web-push-and-email)) |
 | React web app (PWA): patient, caregiver, doctor and admin pages | built; browser walkthrough passing (`npm run test:e2e`) |
 | CSV/PDF export | not built |
-| Web Push in the PWA, Turkish UI | not built (all texts are in `frontend/src/i18n/en.ts`, ready for `tr.ts`) |
+| Turkish UI | not built (all texts are in `frontend/src/i18n/en.ts`, ready for `tr.ts`) |
 
 "Not yet run" means the code was written without being able to install dependencies or start a database. Run the quick start below and report any error.
 
@@ -95,12 +95,12 @@ Frontend scripts (from `frontend/`):
 | `npm run dev` | dev server on :5173 with the `/api` proxy |
 | `npm run typecheck` / `npm run lint` | TypeScript and ESLint |
 | `npm run build` / `npm run preview` | production build in `dist/` (with service worker) and a local preview on :4173 |
-| `npm run test:e2e` | Playwright walkthrough of every page as patient, doctor, caregivers and admin. Needs steps 1-4 running and a fresh `npm run seed`. First time: `npx playwright install chromium`. It uses ~8 logins; the API allows 30 per 15 min per IP, so restart the API before a fourth run in a row. |
+| `npm run test:e2e` | Playwright: walkthrough of every page as patient, doctor, caregivers and admin (project `desktop`, dev server :5173), and phone notifications in the built app (project `pwa`, `vite preview` on :4173, started automatically). Needs steps 1-4 running and a fresh `npm run seed`; the `pwa` tests are skipped unless the API has VAPID keys. First time: `npx playwright install chromium`. About 10 logins per run; the API allows 30 per 15 min per IP, so restart the API before a third run in a row. |
 
 In production the web app and the API must share one origin (e.g. a reverse proxy that serves `frontend/dist`
 and forwards `/api` to the backend), because the login cookie is `SameSite=Lax` and the app calls relative `/api` URLs.
 
-Tests: `npm test` (from `backend/`). Type check: `npm run typecheck`. End-to-end: `npm run e2e` (see below).
+Tests: `npm test` (from `backend/`; unit tests, plus notifier tests against the development database that are skipped when it is not running). Type check: `npm run typecheck`. End-to-end: `npm run e2e` (see below).
 
 Demo accounts (development only, created by `npm run seed`): `admin@example.com`, `patient@example.com`,
 `caregiver@example.com`. Passwords are printed by the seed script. Never use them in production.
@@ -171,9 +171,58 @@ Web app, prefix `/api`, JWT in an httpOnly cookie or `Authorization: Bearer`:
 | GET | `/patients/:id/device` | paired, online, last seen |
 | DELETE | `/patients/:id/device` | unpair (edit access); returns a NEW pairing code once |
 | GET | `/notifications`, POST `/notifications/:id/read` | |
+| GET | `/push/public-key` | public: `{ publicKey }` (VAPID), `null` when Web Push is off |
+| POST / DELETE | `/push/subscribe` | POST the browser's `PushSubscription.toJSON()`; DELETE `{ endpoint }` |
+| GET / PUT | `/notification-settings` | `{ pushEnabled, emailEnabled }` per user, plus what the server supports |
 
 Dispenser, prefix `/device/v1`, header `X-Device-Key`: `GET /schedule`, `POST /events`, `POST /heartbeat`.
 Full contract and open questions for the hardware team: [`docs/device-api-contract.md`](docs/device-api-contract.md).
+
+## Phone notifications (Web Push) and email
+
+Every notification is stored in the app (bell icon). On top of that, `backend/src/services/notifier.ts`
+sends it in the background:
+
+- **Web Push** to every phone/browser where the user tapped "Turn on phone notifications"
+  (Notifications > Notification settings). Reminders go to the patient, missed doses and dispenser
+  problems to caregivers. Tapping the notification opens the app on the right page. Subscriptions
+  that the push service reports as gone (HTTP 404/410) are deleted. A failing push service is logged
+  and never stops the scheduler or the dispenser's request.
+- **Email** only for `MISSED_DOSE` and `DEVICE_ERROR`, only to caregivers, only when SMTP is configured.
+- Each user can switch push and email off on the settings page (`pushEnabled`, `emailEnabled` on the user).
+
+Set up (backend):
+
+```bash
+cd backend
+npm run vapid          # prints VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT: paste into .env
+# optional email: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM, APP_URL (see .env.example)
+```
+
+Generate the keys once per environment and keep the private key secret. New keys invalidate all
+existing subscriptions (everyone has to turn notifications on again).
+
+Notes for users:
+
+- **iPhone / iPad (iOS 16.4+): open the app in Safari, tap Share > "Add to Home Screen", open it from the
+  new icon, then turn notifications on.** In a normal Safari tab iOS offers no Web Push at all; the app says so.
+- Push needs HTTPS (or `localhost`) and the built app: the development server (`npm run dev`) has no
+  service worker, so the button explains that instead. Use `npm run build && npm run preview`.
+- If the user blocked notifications, the app explains how to allow them again in the browser settings.
+- Signing out turns push off on that device, so a shared phone does not get the previous user's alerts.
+
+What was verified and what was not:
+
+- Verified automatically: subscribe/unsubscribe/settings API (API e2e), delivery rules with a mocked push
+  sender and mail sender (which users get push, who gets email, 404/410 cleanup, failures do not break the
+  scheduler; `tests/push.test.ts`, `tests/notifier.db.test.ts`), the real `web-push` library attempting a
+  send and failing safely, and in Chromium: the button states (off, on, blocked, unsupported, iPhone
+  without Home Screen), and the service worker receiving a push and showing the notification.
+- **Not verified:** delivery through a real push service (Google FCM, Mozilla, Apple) to a real phone,
+  the notification tap opening the app, Safari/iOS behaviour after "Add to Home Screen", and real email
+  through an SMTP server. Headless test browsers cannot subscribe to a push service, so the browser's
+  `PushManager.subscribe` is stubbed in the Playwright test. Please try it on an Android phone (Chrome) and
+  an iPhone (Home Screen app) over HTTPS before relying on it, and report what happens.
 
 ## Assumptions to confirm (not on the project poster)
 
@@ -196,4 +245,4 @@ privacy rules (KVKK / GDPR) apply before using real patient data.
 1. Run the quick start, fix whatever breaks, commit the Prisma migration.
 2. Send `docs/device-api-contract.md` to the EEE team and collect answers to the open questions.
 3. Turkish translation (`frontend/src/i18n/tr.ts`) and usability tests with elderly users.
-4. Web Push and email delivery inside `services/notifier.ts`.
+4. Try phone notifications on real Android and iPhone devices over HTTPS (see above).

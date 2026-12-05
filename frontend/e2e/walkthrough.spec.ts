@@ -193,6 +193,17 @@ test.describe.serial('walkthrough', () => {
     await page.getByRole('link', { name: /^Notifications/ }).click();
     await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
     await shot(page, '08-patient-notifications');
+
+    // notification settings: push switch and the phone button state; email is for caregivers only
+    await page.getByRole('link', { name: /Notification settings/ }).click();
+    await expect(page.getByRole('heading', { name: 'Notification settings', level: 1 })).toBeVisible();
+    await expect(page.getByLabel('Send notifications to my phones and browsers')).toBeVisible();
+    await expect(page.getByLabel('Email me about missed doses', { exact: false })).toHaveCount(0);
+    // the dev server has no service worker; without VAPID keys the server is "not set up" first
+    await expect(page.locator('[data-push-state]')).toHaveText(
+      /need the installed app|not set up on this server|off on this device|on for this device/,
+    );
+    await shot(page, '09-patient-notification-settings');
     await logout(page);
   });
 
@@ -386,7 +397,11 @@ test.describe.serial('walkthrough', () => {
     await next.getByRole('button', { name: 'I took it' }).click();
     await next.getByRole('button', { name: 'Yes, I took it' }).click();
     await expect(page.getByText('Thank you. Marked as taken.')).toBeVisible();
-    await expect(page.getByText('Taken at', { exact: false })).toBeVisible();
+    // "Taken at" is shown in today's list; just before midnight in Tokyo the dose is tomorrow's
+    const day = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(ms);
+    if (day(Date.now()) === day(Date.now() + Math.min(10, confirmEarlyMin) * 60_000)) {
+      await expect(page.getByText('Taken at', { exact: false })).toBeVisible();
+    }
     await shot(page, '52-new-patient-taken');
 
     await page.getByRole('link', { name: 'Dispenser', exact: true }).click();

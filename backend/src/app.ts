@@ -16,6 +16,7 @@ import dosesRouter from './routes/doses';
 import medicationsRouter from './routes/medications';
 import notificationsRouter from './routes/notifications';
 import patientsRouter from './routes/patients';
+import pushRouter from './routes/push';
 
 export function createApp() {
   const app = express();
@@ -50,6 +51,11 @@ export function createApp() {
     });
   });
 
+  // Public: the browser needs the VAPID public key to subscribe. null = Web Push is off on this server.
+  app.get('/api/push/public-key', (_req, res) => {
+    res.json({ publicKey: config.push?.publicKey ?? null });
+  });
+
   // Web app: /api/auth/* is public (login), everything else needs a signed-in user
   app.use('/api/auth', authRouter);
   app.use(
@@ -61,6 +67,7 @@ export function createApp() {
     devicesRouter,
     notificationsRouter,
     adminRouter,
+    pushRouter,
   );
 
   app.use(notFoundHandler);
