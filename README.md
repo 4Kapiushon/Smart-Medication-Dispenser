@@ -28,6 +28,7 @@ This repository holds the **software side**: backend API, scheduler, device API,
 | Unit tests for time zones, dose times, device state rules | **12 passing** |
 | Web Push (phone notifications) and email to caregivers | built, tested with mocked senders and in the browser; **not yet tried on real phones** (see [Phone notifications](#phone-notifications-web-push-and-email)) |
 | React web app (PWA): patient, caregiver, doctor and admin pages | built; browser walkthrough passing (`npm run test:e2e`) |
+| Production Docker image (API + web app + scheduler), Railway / Fly.io guide | built and tested locally with `docker-compose.prod.yml`; **not yet deployed to Railway/Fly** |
 | CSV/PDF export | not built |
 | Turkish UI | not built (all texts are in `frontend/src/i18n/en.ts`, ready for `tr.ts`) |
 
@@ -97,8 +98,8 @@ Frontend scripts (from `frontend/`):
 | `npm run build` / `npm run preview` | production build in `dist/` (with service worker) and a local preview on :4173 |
 | `npm run test:e2e` | Playwright: walkthrough of every page as patient, doctor, caregivers and admin (project `desktop`, dev server :5173), and phone notifications in the built app (project `pwa`, `vite preview` on :4173, started automatically). Needs steps 1-4 running and a fresh `npm run seed`; the `pwa` tests are skipped unless the API has VAPID keys. First time: `npx playwright install chromium`. About 10 logins per run; the API allows 30 per 15 min per IP, so restart the API before a third run in a row. |
 
-In production the web app and the API must share one origin (e.g. a reverse proxy that serves `frontend/dist`
-and forwards `/api` to the backend), because the login cookie is `SameSite=Lax` and the app calls relative `/api` URLs.
+In production the API serves the built web app itself (one origin), because the login cookie is
+`SameSite=Lax` and the app calls relative `/api` URLs. See [Production](#production).
 
 Tests: `npm test` (from `backend/`; unit tests, plus notifier tests against the development database that are skipped when it is not running). Type check: `npm run typecheck`. End-to-end: `npm run e2e` (see below).
 
@@ -224,6 +225,22 @@ What was verified and what was not:
   `PushManager.subscribe` is stubbed in the Playwright test. Please try it on an Android phone (Chrome) and
   an iPhone (Home Screen app) over HTTPS before relying on it, and report what happens.
 
+## Production
+
+One Docker image (`Dockerfile`, multi-stage) runs the API, the scheduler and the built web app on one
+HTTPS origin. On start it applies database migrations (`prisma migrate deploy`) and, if `ADMIN_EMAIL`
+and `ADMIN_PASSWORD` are set, creates the first admin. **The host must be always on**, because the
+scheduler runs inside the server.
+
+- Step-by-step guide for Railway (or Fly.io), every environment variable, health checks, graceful
+  shutdown: [`docs/deployment.md`](docs/deployment.md)
+- Local production test: `docker compose -f docker-compose.prod.yml --env-file .env.prod up --build`
+  (copy `.env.prod.example` first), then open http://localhost:8080
+- Admin account in any environment (the demo seed refuses production):
+  `ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run create-admin` (from `backend/`, or inside the container)
+- How to measure each poster KPI: [`docs/kpi-measurement.md`](docs/kpi-measurement.md)
+- Pilot with users (candy/placebo only): [`docs/user-test-plan.md`](docs/user-test-plan.md)
+
 ## Assumptions to confirm (not on the project poster)
 
 - Grace period before a dose is `MISSED` (60 min) and the "on time" window (+/- 60 min): agree with Biomedical.
@@ -246,3 +263,5 @@ privacy rules (KVKK / GDPR) apply before using real patient data.
 2. Send `docs/device-api-contract.md` to the EEE team and collect answers to the open questions.
 3. Turkish translation (`frontend/src/i18n/tr.ts`) and usability tests with elderly users.
 4. Try phone notifications on real Android and iPhone devices over HTTPS (see above).
+5. Deploy (`docs/deployment.md`), set up UptimeRobot, agree the KPI targets and run the pilot
+   (`docs/kpi-measurement.md`, `docs/user-test-plan.md`) after the supervisor has confirmed the ethics question.
