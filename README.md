@@ -4,14 +4,14 @@ Software for the **P07 Smart Medication Dispenser**, an interdisciplinary course
 (Faculty of Engineering and Natural Sciences). A countertop dispenser with four compartments (Morning, Noon, Evening,
 Night) reminds the patient, dispenses the dose, and reports to a web app where caregivers and doctors can follow adherence.
 
-This repository holds the **software side**: backend API, scheduler, device API and a device simulator. The web front end is the next step.
+This repository holds the **software side**: backend API, scheduler, device API, a device simulator and the web app (installable PWA).
 
 | Area | Owner | Where |
 |---|---|---|
 | Backend, database, scheduler, device API | Software | `backend/` |
 | Device contract (shared with hardware team) | Software + EEE | `docs/device-api-contract.md` |
 | Firmware, circuits, mechanism | EEE / Mechanical | not in this repo |
-| Web app (React PWA) | Software | planned: `frontend/` |
+| Web app (React PWA) | Software | `frontend/` |
 
 ## Status
 
@@ -26,8 +26,9 @@ This repository holds the **software side**: backend API, scheduler, device API 
 | Device simulator | built, not yet run |
 | Unit tests for time zones, dose times, device state rules | **12 passing** |
 | Web Push / email delivery | **not built**: notifications are stored in-app only (see `services/notifier.ts`) |
-| React web app | not built |
-| CSV/PDF export, admin UI | not built |
+| React web app (PWA): patient, caregiver, doctor and admin pages | built; browser walkthrough passing (`npm run test:e2e`) |
+| CSV/PDF export | not built |
+| Web Push in the PWA, Turkish UI | not built (all texts are in `frontend/src/i18n/en.ts`, ready for `tr.ts`) |
 
 "Not yet run" means the code was written without being able to install dependencies or start a database. Run the quick start below and report any error.
 
@@ -62,6 +63,42 @@ curl -s localhost:4000/api/patients -H "Authorization: Bearer <token>"      # co
 curl -s localhost:4000/api/patients/<id>/adherence -H "Authorization: Bearer <token>"
 ```
 
+## Run everything (development)
+
+Four terminals, from the repository root. The web app talks to the API through the Vite dev proxy
+(`/api` -> `http://localhost:4000`), so the httpOnly login cookie works without any CORS setup.
+
+```bash
+# 1. database
+docker compose up -d db
+
+# 2. API (first time: npm install, .env, prisma migrate, see Quick start)
+cd backend && npm run seed && npm run dev        # http://localhost:4000, prints DEVICE_KEY
+
+# 3. simulated dispenser, with the DEVICE_KEY printed by the seed
+cd backend && DEVICE_KEY=dev_xxxxxxxx npm run simulator
+#   PowerShell: $env:DEVICE_KEY="dev_xxxxxxxx"; npm run simulator
+
+# 4. web app
+cd frontend && npm install && npm run dev        # http://localhost:5173
+```
+
+Open http://localhost:5173 and sign in with a demo account (below), or create one under "Create one".
+There is no demo doctor: register one, then enter an invite code that the patient creates under "Sharing".
+The API must run on port 4000; another address can be set with `API_TARGET=http://host:port npm run dev`.
+
+Frontend scripts (from `frontend/`):
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | dev server on :5173 with the `/api` proxy |
+| `npm run typecheck` / `npm run lint` | TypeScript and ESLint |
+| `npm run build` / `npm run preview` | production build in `dist/` (with service worker) and a local preview on :4173 |
+| `npm run test:e2e` | Playwright walkthrough of every page as patient, doctor, caregivers and admin. Needs steps 1-4 running and a fresh `npm run seed`. First time: `npx playwright install chromium`. It uses ~8 logins; the API allows 30 per 15 min per IP, so restart the API before a fourth run in a row. |
+
+In production the web app and the API must share one origin (e.g. a reverse proxy that serves `frontend/dist`
+and forwards `/api` to the backend), because the login cookie is `SameSite=Lax` and the app calls relative `/api` URLs.
+
 Tests: `npm test` (from `backend/`). Type check: `npm run typecheck`. End-to-end: `npm run e2e` (see below).
 
 Demo accounts (development only, created by `npm run seed`): `admin@example.com`, `patient@example.com`,
@@ -91,7 +128,7 @@ API_URL=http://localhost:4001 npm run e2e     # another server
 ## How it works
 
 ```
-Web app (planned) --HTTPS/JWT--> Express API --> PostgreSQL
+Web app (PWA)  --HTTPS/cookie--> Express API --> PostgreSQL
                                     ^   |
                   Dispenser/simulator   +-- scheduler (every minute): reminders, missed doses
                   --HTTPS/device key-->     (every 10 min): generate upcoming dose events
@@ -153,5 +190,5 @@ privacy rules (KVKK / GDPR) apply before using real patient data.
 
 1. Run the quick start, fix whatever breaks, commit the Prisma migration.
 2. Send `docs/device-api-contract.md` to the EEE team and collect answers to the open questions.
-3. React + TypeScript PWA in `frontend/`: Today view, schedule editor, caregiver dashboard.
+3. Turkish translation (`frontend/src/i18n/tr.ts`) and usability tests with elderly users.
 4. Web Push and email delivery inside `services/notifier.ts`.
