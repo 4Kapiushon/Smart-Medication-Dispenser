@@ -4,6 +4,7 @@ import { HomeRedirect, PublicOnly, RequireAuth } from './auth';
 import { Layout, PatientSection } from './components/Layout';
 import { Loading, PageTitle } from './components/ui';
 import { t } from './i18n';
+import AccountPage from './pages/Account';
 import AdminPage from './pages/Admin';
 import { LoginPage, RegisterPage } from './pages/Auth';
 import CareHomePage from './pages/CareHome';
@@ -113,6 +114,7 @@ export default function App() {
           {patientPages}
         </Route>
 
+        <Route path="/account" element={<AccountPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/notifications/settings" element={<NotificationSettingsPage />} />
         <Route
