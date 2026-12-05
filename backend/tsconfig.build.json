@@ -1,0 +1,5 @@
+{
+  // Production build: the server and the create-admin script (no tests, seed or simulator).
+  "extends": "./tsconfig.json",
+  "include": ["src", "scripts"]
+}
