@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { turnPushOff } from '../lib/push';
 import { ApiError, api } from './client';
 import type {
+  AdminUser,
   Adherence,
   AppConfig,
   CareLink,
@@ -106,6 +107,23 @@ export function useKpis() {
     queryKey: ['kpis'],
     queryFn: () => api<Kpis>('GET', '/admin/kpis'),
     refetchInterval: 60_000,
+  });
+}
+
+export function useAdminUsers() {
+  return useQuery({
+    queryKey: ['adminUsers'],
+    queryFn: () => api<{ users: AdminUser[] }>('GET', '/admin/users').then((r) => r.users),
+  });
+}
+
+/** The temporary password in the result is shown once and never stored in the query cache. */
+export function useResetPassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) =>
+      api<{ user: AdminUser; temporaryPassword: string }>('POST', `/admin/users/${userId}/reset-password`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['adminUsers'] }),
   });
 }
 
@@ -254,9 +272,12 @@ export function useSlotTimes(patientId: string | undefined) {
 }
 
 export function useChangePassword() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { currentPassword: string; newPassword: string }) =>
       api<void>('POST', '/auth/change-password', body),
+    // ends a forced change after an admin reset (me.user.mustChangePassword becomes false)
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
   });
 }
 

@@ -180,6 +180,8 @@ Web app, prefix `/api`, JWT in an httpOnly cookie or `Authorization: Bearer`:
 | POST | `/doses/:id/confirm` | manual "I took it"; refused (400) more than `CONFIRM_EARLY_MIN` minutes before the dose |
 | GET | `/config` | public: `{ confirmEarlyMin, onTimeWindowMin, missedGraceMin }` (the web app shows "I took it" from these) |
 | GET | `/admin/kpis` | admin only: reminder delay and API response time (median, p95) and adherence per patient, last 7 days |
+| GET | `/admin/users` | admin only (403 otherwise): `id, name, email, role, createdAt, mustChangePassword`; never the password hash |
+| POST | `/admin/users/:id/reset-password` | admin only: sets a random 20-character temporary password, returns it **once** (`temporaryPassword`), stores only its hash and writes an `[audit]` line to the server log (admin id, user id, time; never the password). Not for the admin's own account (400: use Change password). The user must then change it: until then every `/api` route except `/api/auth/*` answers 403 "Password change required", and the web app opens the Account page |
 | GET | `/patients/:id/adherence?days=7` | |
 | POST | `/devices` | admin registers a device, key shown once |
 | POST | `/devices/pair` | `{ serial, pairingCode, patientId }`; one device per patient (409 if another is paired) |
@@ -268,6 +270,8 @@ scheduler runs inside the server.
 
 Passwords hashed with bcrypt, role and ownership checks on every patient route (no access returns 404), per-device API
 keys stored only as hashes, rate limiting on login, pairing and device routes, input validation with zod.
+Admins can reset a user's password (Administration → Users): the temporary password is shown once, works until the user
+picks a new one, and each reset is written to the server log as an `[audit]` line without the password.
 This is a **university prototype and not a certified medical device**. Use fake data only. Ask your supervisor which
 privacy rules (KVKK / GDPR) apply before using real patient data.
 

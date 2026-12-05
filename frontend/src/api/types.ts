@@ -11,6 +11,18 @@ export interface User {
   email: string;
   name: string;
   role: Role;
+  /** true after an admin reset: the user must pick a new password on the Account page */
+  mustChangePassword: boolean;
+}
+
+/** Row of GET /api/admin/users (never contains the password hash). */
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  createdAt: string;
+  mustChangePassword: boolean;
 }
 
 export interface Me {
