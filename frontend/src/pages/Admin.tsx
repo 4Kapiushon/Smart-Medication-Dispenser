@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useRegisterDevice } from '../api/hooks';
-import { Button, Card, ErrorBox, PageTitle, TextField } from '../components/ui';
+import { useKpis, useRegisterDevice } from '../api/hooks';
+import type { KpiSummary } from '../api/types';
+import { Button, Card, ErrorBox, PageTitle, QueryState, SectionTitle, TextField } from '../components/ui';
 import { t } from '../i18n';
 
 function Secret({ label, value }: { label: string; value: string }) {
@@ -26,6 +27,86 @@ function Secret({ label, value }: { label: string; value: string }) {
   );
 }
 
+function SummaryCard({ title, hint, value, unit }: { title: string; hint: string; value: KpiSummary; unit: string }) {
+  const fmt = (n: number | null) => (n === null ? t('admin.kpiNoData') : `${n} ${unit}`);
+  return (
+    <Card label={title}>
+      <h3 className="text-xl font-bold">{title}</h3>
+      <dl className="mt-2 grid grid-cols-2 gap-2 text-lg">
+        <dt>{t('admin.kpiMedian')}</dt>
+        <dd className="text-2xl font-bold tabular-nums">{fmt(value.median)}</dd>
+        <dt>{t('admin.kpiP95')}</dt>
+        <dd className="text-2xl font-bold tabular-nums">{fmt(value.p95)}</dd>
+      </dl>
+      <p className="mt-2 text-base text-gray-700">{hint}</p>
+    </Card>
+  );
+}
+
+function KpiSection() {
+  const kpis = useKpis();
+  const k = kpis.data;
+  return (
+    <section aria-labelledby="kpi-title" className="mt-8">
+      <h2 id="kpi-title" className="mb-1 text-2xl font-bold">
+        {t('admin.kpiTitle', { days: k?.days ?? 7 })}
+      </h2>
+      <p className="mb-4 text-lg text-gray-800">{t('admin.kpiIntro')}</p>
+      <QueryState query={kpis}>
+        {k && (
+          <>
+            <div className="mb-6 grid gap-4 md:grid-cols-2">
+              <SummaryCard
+                title={t('admin.kpiReminder')}
+                hint={t('admin.kpiReminderHint', { count: k.reminderDelaySec.count })}
+                value={k.reminderDelaySec}
+                unit="s"
+              />
+              <SummaryCard
+                title={t('admin.kpiResponse')}
+                hint={t('admin.kpiResponseHint', { count: k.apiResponseMs.count, hours: k.apiResponseMs.windowHours })}
+                value={k.apiResponseMs}
+                unit="ms"
+              />
+            </div>
+            <SectionTitle>{t('admin.kpiAdherence')}</SectionTitle>
+            {k.adherence.length === 0 ? (
+              <p className="text-xl">{t('admin.kpiNoPatients')}</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-lg">
+                  <thead>
+                    <tr className="border-b-2 border-gray-800">
+                      <th className="py-2 pr-4">{t('admin.kpiPatient')}</th>
+                      <th className="py-2 pr-4 text-right">{t('admin.kpiOnTime')}</th>
+                      <th className="py-2 pr-4 text-right">{t('admin.kpiLate')}</th>
+                      <th className="py-2 pr-4 text-right">{t('admin.kpiMissed')}</th>
+                      <th className="py-2 text-right">{t('admin.kpiPercent')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {k.adherence.map((a) => (
+                      <tr key={a.patientId} className="border-b border-gray-300">
+                        <td className="py-2 pr-4">{a.fullName}</td>
+                        <td className="py-2 pr-4 text-right tabular-nums">{a.onTime}</td>
+                        <td className="py-2 pr-4 text-right tabular-nums">{a.late}</td>
+                        <td className="py-2 pr-4 text-right tabular-nums">{a.missed}</td>
+                        <td className="py-2 text-right font-semibold tabular-nums">
+                          {a.adherencePercent === null ? '–' : `${a.adherencePercent}%`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </QueryState>
+    </section>
+  );
+}
+
 export default function AdminPage() {
   const registerDevice = useRegisterDevice();
   const [serial, setSerial] = useState('');
@@ -38,8 +119,10 @@ export default function AdminPage() {
   const result = registerDevice.data;
   return (
     <div>
-      <PageTitle sub={t('admin.intro')}>{t('admin.title')}</PageTitle>
-      <Card className="mb-6">
+      <PageTitle>{t('admin.pageTitle')}</PageTitle>
+      <Card className="mb-6" label={t('admin.title')}>
+        <h2 className="mb-1 text-2xl font-bold">{t('admin.title')}</h2>
+        <p className="mb-4 text-lg text-gray-800">{t('admin.intro')}</p>
         <form onSubmit={submit}>
           <TextField
             label={t('admin.serial')}
@@ -64,6 +147,7 @@ export default function AdminPage() {
           <Secret label={t('admin.pairingCode')} value={result.pairingCode} />
         </section>
       )}
+      <KpiSection />
     </div>
   );
 }

@@ -22,6 +22,7 @@ This repository holds the **software side**: backend API, scheduler, device API,
 | Medications, schedules, slot times (Morning/Noon/Evening/Night) | built, not yet run |
 | Dose generation, reminders, missed-dose detection | built, not yet run |
 | Adherence stats per day / period | built, not yet run |
+| Admin key figures: reminder delay, API response time, adherence per patient (`/admin`) | built, e2e tested |
 | Device API (`schedule`, `events`, `heartbeat`) + pairing | built, not yet run |
 | Device simulator | built, not yet run |
 | Unit tests for time zones, dose times, device state rules | **12 passing** |
@@ -157,11 +158,13 @@ Web app, prefix `/api`, JWT in an httpOnly cookie or `Authorization: Bearer`:
 | GET | `/patients/:id/care-links` | |
 | DELETE | `/care-links/:id` | |
 | GET / POST | `/patients/:id/medications` | |
-| PUT / DELETE | `/medications/:id` | delete = soft delete (history is kept) |
+| PUT / DELETE | `/medications/:id` | PUT: `null` (or `""`) clears `strength`, `instructions`, `compartmentSlot`; delete = soft delete (history is kept) |
 | GET / POST | `/medications/:id/schedules` | |
 | PUT / DELETE | `/schedules/:id` | |
 | GET | `/patients/:id/doses?from=&to=` | |
-| POST | `/doses/:id/confirm` | manual "I took it" |
+| POST | `/doses/:id/confirm` | manual "I took it"; refused (400) more than `CONFIRM_EARLY_MIN` minutes before the dose |
+| GET | `/config` | public: `{ confirmEarlyMin, onTimeWindowMin, missedGraceMin }` (the web app shows "I took it" from these) |
+| GET | `/admin/kpis` | admin only: reminder delay and API response time (median, p95) and adherence per patient, last 7 days |
 | GET | `/patients/:id/adherence?days=7` | |
 | POST | `/devices` | admin registers a device, key shown once |
 | POST | `/devices/pair` | `{ serial, pairingCode, patientId }`; one device per patient (409 if another is paired) |
@@ -175,6 +178,8 @@ Full contract and open questions for the hardware team: [`docs/device-api-contra
 ## Assumptions to confirm (not on the project poster)
 
 - Grace period before a dose is `MISSED` (60 min) and the "on time" window (+/- 60 min): agree with Biomedical.
+- "I took it" in the web app is accepted from 15 min before the dose (`CONFIRM_EARLY_MIN`), so a pill cannot be
+  confirmed hours early by mistake. Late confirmations stay possible and count as "late".
 - How intake is confirmed (device button, sensor, or app): agree with EEE.
 - Default slot times (08:00, 13:00, 19:00, 22:00) are only defaults; patients can change them.
 - Hardware, connectivity, clock source and error codes are **unknown** and deliberately not assumed.

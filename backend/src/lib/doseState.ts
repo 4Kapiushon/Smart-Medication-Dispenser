@@ -36,6 +36,14 @@ export function isTakenOnTime(
   return diff >= -onTimeWindowMin * 60_000 && diff <= lateLimitMin * 60_000;
 }
 
+/**
+ * Manual "I took it" from the web app is accepted from `confirmEarlyMin` minutes before the scheduled
+ * time onwards (and any time later, as a late confirmation). Earlier taps are refused.
+ */
+export function isTooEarlyToConfirm(scheduledAt: Date, now: Date, confirmEarlyMin: number): boolean {
+  return now.getTime() < scheduledAt.getTime() - confirmEarlyMin * 60_000;
+}
+
 export function deviceTransitions(type: DeviceEventType, ts: Date, errorCode?: string): TransitionRule[] {
   switch (type) {
     case 'dispensed':
