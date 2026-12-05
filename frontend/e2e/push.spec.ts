@@ -1,6 +1,6 @@
 // Phone notifications in the BUILT app (service worker only exists there): `npm run build && npm run preview`
 // on :4173 (started automatically by playwright.config.ts) and the API on :4000 with VAPID keys set
-// (see README). Headless browsers have no push service, so PushManager.subscribe is replaced by a stub
+// (see docs/push-notifications.md). Headless browsers have no push service, so PushManager.subscribe is replaced by a stub
 // that returns a fake subscription. Everything else is real: the app's states, the API calls, and
 // the service worker's push handler, which receives a push through the Chrome DevTools Protocol.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';

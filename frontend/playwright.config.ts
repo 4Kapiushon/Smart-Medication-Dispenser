@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Browser walkthrough of every page. It needs the whole stack running (see README "Run everything"):
+// Browser walkthrough of every page. It needs the whole stack running (see README "Quick start" and docs/testing.md):
 // database, `npm run seed` + `npm run dev` in backend/, and `npm run dev` here.
 // The "pwa" project tests phone notifications in the BUILT app (service worker), served by
 // `vite preview` on :4173, which is started here when it is not running yet.
