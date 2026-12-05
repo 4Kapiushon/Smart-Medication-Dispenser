@@ -106,8 +106,9 @@ Web app, prefix `/api`, JWT in an httpOnly cookie or `Authorization: Bearer`:
 | POST | `/doses/:id/confirm` | manual "I took it" |
 | GET | `/patients/:id/adherence?days=7` | |
 | POST | `/devices` | admin registers a device, key shown once |
-| POST | `/devices/pair` | `{ serial, pairingCode, patientId }` |
+| POST | `/devices/pair` | `{ serial, pairingCode, patientId }`; one device per patient (409 if another is paired) |
 | GET | `/patients/:id/device` | paired, online, last seen |
+| DELETE | `/patients/:id/device` | unpair (edit access); returns a NEW pairing code once |
 | GET | `/notifications`, POST `/notifications/:id/read` | |
 
 Dispenser, prefix `/device/v1`, header `X-Device-Key`: `GET /schedule`, `POST /events`, `POST /heartbeat`.
