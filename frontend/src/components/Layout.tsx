@@ -88,6 +88,11 @@ export function Layout() {
                 </li>
               ))}
               <li>
+                <NavLink to="/account" className={navLinkClass}>
+                  {t('nav.account')}
+                </NavLink>
+              </li>
+              <li>
                 <NotificationBell />
               </li>
             </ul>

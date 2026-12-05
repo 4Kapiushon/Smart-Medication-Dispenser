@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { ah, HttpError } from '../lib/errors';
 import { DEFAULT_SLOT_TIMES, SLOTS } from '../lib/doseTimes';
+import { changePasswordSchema } from '../lib/passwordChange';
 import { isValidTimeZone } from '../lib/time';
 import { COOKIE_NAME, cookieOptions, requireAuth, signToken } from '../middleware/auth';
 
@@ -95,6 +96,32 @@ router.post('/logout', (_req, res) => {
   res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: undefined });
   res.status(204).end();
 });
+
+// Same limits as login: the current password could otherwise be guessed with a stolen session.
+const changePasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+router.post(
+  '/change-password',
+  changePasswordLimiter,
+  requireAuth,
+  ah(async (req, res) => {
+    const body = changePasswordSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+    if (!user) throw new HttpError(401, 'Account no longer exists');
+    // 400, not 401: a 401 means "not signed in" and would sign the user out of the web app.
+    if (!(await bcrypt.compare(body.currentPassword, user.passwordHash))) {
+      throw new HttpError(400, 'Current password is wrong');
+    }
+    const passwordHash = await bcrypt.hash(body.newPassword, 10);
+    await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+    res.status(204).end();
+  }),
+);
 
 router.get(
   '/me',
