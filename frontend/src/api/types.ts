@@ -1,0 +1,117 @@
+// Shapes of the backend responses (see backend/src/routes).
+
+export type Role = 'PATIENT' | 'CAREGIVER' | 'DOCTOR' | 'ADMIN';
+export type Slot = 'MORNING' | 'NOON' | 'EVENING' | 'NIGHT';
+export const SLOTS: Slot[] = ['MORNING', 'NOON', 'EVENING', 'NIGHT'];
+export type DoseStatus = 'SCHEDULED' | 'DISPENSED' | 'TAKEN' | 'MISSED' | 'SKIPPED' | 'ERROR';
+export type Access = 'owner' | 'editor' | 'viewer';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+}
+
+export interface Me {
+  user: User;
+  patientId: string | null;
+}
+
+export interface PatientSummary {
+  id: string;
+  fullName: string;
+  timezone: string;
+}
+
+export interface PatientDetail {
+  patient: PatientSummary & { createdAt: string };
+  access: Access;
+}
+
+export type SlotTimes = Record<Slot, string>;
+
+export interface Schedule {
+  id: string;
+  medicationId: string;
+  slot: Slot;
+  doseAmount: number;
+  daysOfWeek: number[];
+  startDate: string; // ISO, calendar date at UTC midnight
+  endDate: string | null;
+  active: boolean;
+}
+
+export interface Medication {
+  id: string;
+  patientId: string;
+  name: string;
+  strength: string | null;
+  instructions: string | null;
+  compartmentSlot: Slot | null;
+  schedules: Schedule[];
+}
+
+export interface Dose {
+  id: string;
+  scheduledAt: string;
+  status: DoseStatus;
+  dispensedAt: string | null;
+  takenAt: string | null;
+  confirmedVia: 'DEVICE' | 'APP' | null;
+  errorCode: string | null;
+  slot: Slot;
+  doseAmount: number;
+  medication: { id: string; name: string; strength: string | null };
+}
+
+export interface DayStats {
+  date: string;
+  onTime: number;
+  late: number;
+  missed: number;
+  error: number;
+  pending: number;
+}
+
+export interface Adherence {
+  days: number;
+  from: string;
+  to: string;
+  timezone: string;
+  onTime: number;
+  late: number;
+  missed: number;
+  error: number;
+  pending: number;
+  adherencePercent: number | null;
+  byDay: DayStats[];
+}
+
+export type DeviceInfo =
+  | { paired: false }
+  | { paired: true; online: boolean; serial: string; lastSeenAt: string | null; firmwareVersion: string | null };
+
+export interface CareLink {
+  id: string;
+  relation: string;
+  canEdit: boolean;
+  status: 'PENDING' | 'ACTIVE';
+  member: { id: string; name: string; role: Role } | null;
+}
+
+export interface Invite {
+  id: string;
+  inviteCode: string;
+  inviteExpiresAt: string;
+  canEdit: boolean;
+}
+
+export interface Notification {
+  id: string;
+  type: 'REMINDER' | 'MISSED_DOSE' | 'DEVICE_ERROR';
+  message: string;
+  doseEventId: string | null;
+  createdAt: string;
+  readAt: string | null;
+}
