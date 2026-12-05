@@ -28,5 +28,6 @@ export const config = {
   doseHorizonDays: num('DOSE_HORIZON_DAYS', 3),
   missedGraceMin: num('MISSED_GRACE_MIN', 60),
   onTimeWindowMin: num('ON_TIME_WINDOW_MIN', 60),
+  confirmEarlyMin: num('CONFIRM_EARLY_MIN', 15),
   deviceOnlineSec: num('DEVICE_ONLINE_SEC', 180),
 };

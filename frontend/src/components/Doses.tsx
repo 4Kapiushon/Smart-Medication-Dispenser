@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useConfirmDose } from '../api/hooks';
+import { useAppConfig, useConfirmDose } from '../api/hooks';
 import type { Dose } from '../api/types';
 import { t } from '../i18n';
 import { canConfirm } from '../lib/doses';
@@ -78,6 +78,7 @@ export function NextDoseCard({
   canEdit: boolean;
   onDone?: (applied: boolean) => void;
 }) {
+  const { confirmEarlyMin } = useAppConfig();
   const sameDay = localDateStr(dose.scheduledAt, tz) === localDateStr(new Date(), tz);
   return (
     <section
@@ -97,7 +98,16 @@ export function NextDoseCard({
       <div className="mt-3">
         <StatusBadge status={dose.status} />
       </div>
-      {canEdit && canConfirm(dose) && <ConfirmDose key={dose.id} dose={dose} patientId={patientId} big onDone={onDone} />}
+      {canEdit &&
+        (canConfirm(dose, confirmEarlyMin) ? (
+          <ConfirmDose key={dose.id} dose={dose} patientId={patientId} big onDone={onDone} />
+        ) : (
+          <p className="mt-3 text-xl">
+            {t('today.confirmFrom', {
+              time: formatTime(new Date(new Date(dose.scheduledAt).getTime() - confirmEarlyMin * 60_000).toISOString(), tz),
+            })}
+          </p>
+        ))}
     </section>
   );
 }
@@ -118,6 +128,7 @@ export function DoseList({
   /** A dose that already has a big button elsewhere on the page (the "next dose" card). */
   noButtonFor?: string;
 }) {
+  const { confirmEarlyMin } = useAppConfig();
   if (doses.length === 0) return <p className="text-xl">{t('today.none')}</p>;
   return (
     <ul className="flex flex-col gap-3">
@@ -133,7 +144,7 @@ export function DoseList({
             <p className="mt-1 text-lg">{t('today.takenAt', { time: formatTime(d.takenAt, tz) })}</p>
           )}
           {d.status === 'ERROR' && d.errorCode && <p className="mt-1 text-lg">⚠ {d.errorCode}</p>}
-          {canEdit && canConfirm(d) && d.id !== noButtonFor && (
+          {canEdit && canConfirm(d, confirmEarlyMin) && d.id !== noButtonFor && (
             <>
               {(d.status === 'MISSED' || d.status === 'ERROR') && <p className="mt-2 text-lg">{t('today.lateHint')}</p>}
               <ConfirmDose key={`${d.id}-${d.status}`} dose={d} patientId={patientId} onDone={onDone} />

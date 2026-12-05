@@ -1,11 +1,6 @@
 import type { Dose } from '../api/types';
 import { localDateStr } from './time';
 
-/**
- * The backend accepts "I took it" from ON_TIME_WINDOW_MIN (default 60) minutes before the
- * scheduled time. Earlier taps are rejected with "This dose is not due yet", which is shown.
- */
-const CONFIRM_EARLY_MIN = 60;
 const OPEN: Dose['status'][] = ['SCHEDULED', 'DISPENSED'];
 const CONFIRMABLE: Dose['status'][] = ['SCHEDULED', 'DISPENSED', 'MISSED', 'ERROR'];
 
@@ -13,8 +8,13 @@ export function isOpen(d: Dose) {
   return OPEN.includes(d.status);
 }
 
-export function canConfirm(d: Dose, now = Date.now()) {
-  return CONFIRMABLE.includes(d.status) && new Date(d.scheduledAt).getTime() - CONFIRM_EARLY_MIN * 60_000 <= now;
+/**
+ * "I took it" is shown from `confirmEarlyMin` minutes before the scheduled time (server setting
+ * CONFIRM_EARLY_MIN, from GET /api/config), and for late confirmations afterwards. The server
+ * refuses earlier taps with "This dose is not due yet".
+ */
+export function canConfirm(d: Dose, confirmEarlyMin: number, now = Date.now()) {
+  return CONFIRMABLE.includes(d.status) && new Date(d.scheduledAt).getTime() - confirmEarlyMin * 60_000 <= now;
 }
 
 /** Doses whose scheduled time falls on the patient's local "today". */
