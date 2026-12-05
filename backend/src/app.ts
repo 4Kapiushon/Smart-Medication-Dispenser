@@ -1,0 +1,54 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { config } from './config';
+import { prisma } from './db';
+import { ah } from './lib/errors';
+import { requireAuth } from './middleware/auth';
+import { errorHandler, notFoundHandler } from './middleware/error';
+import authRouter from './routes/auth';
+import deviceApiRouter from './routes/deviceApi';
+import devicesRouter from './routes/devices';
+import dosesRouter from './routes/doses';
+import medicationsRouter from './routes/medications';
+import notificationsRouter from './routes/notifications';
+import patientsRouter from './routes/patients';
+
+export function createApp() {
+  const app = express();
+  if (config.trustProxy > 0) app.set('trust proxy', config.trustProxy);
+  app.disable('x-powered-by');
+
+  app.use(helmet());
+  app.use(cors({ origin: config.corsOrigin, credentials: true }));
+  app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
+
+  app.get(
+    '/health',
+    ah(async (_req, res) => {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ ok: true, time: new Date().toISOString() });
+    }),
+  );
+
+  // Dispenser firmware talks to this (device key auth)
+  app.use('/device/v1', deviceApiRouter);
+
+  // Web app: /api/auth/* is public (login), everything else needs a signed-in user
+  app.use('/api/auth', authRouter);
+  app.use(
+    '/api',
+    requireAuth,
+    patientsRouter,
+    medicationsRouter,
+    dosesRouter,
+    devicesRouter,
+    notificationsRouter,
+  );
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+  return app;
+}

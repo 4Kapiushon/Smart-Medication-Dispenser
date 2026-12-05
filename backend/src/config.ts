@@ -1,0 +1,32 @@
+import 'dotenv/config';
+
+const nodeEnv = process.env.NODE_ENV ?? 'development';
+
+function num(key: string, fallback: number): number {
+  const raw = process.env[key];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) throw new Error(`Environment variable ${key} must be a number`);
+  return n;
+}
+
+const jwtSecret = process.env.JWT_SECRET;
+if (!jwtSecret) {
+  throw new Error('JWT_SECRET is not set. Copy backend/.env.example to backend/.env first.');
+}
+if (nodeEnv === 'production' && jwtSecret.length < 32) {
+  throw new Error('JWT_SECRET must be at least 32 characters in production.');
+}
+
+export const config = {
+  nodeEnv,
+  isProd: nodeEnv === 'production',
+  port: num('PORT', 4000),
+  jwtSecret,
+  corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  trustProxy: num('TRUST_PROXY', 0),
+  doseHorizonDays: num('DOSE_HORIZON_DAYS', 3),
+  missedGraceMin: num('MISSED_GRACE_MIN', 60),
+  onTimeWindowMin: num('ON_TIME_WINDOW_MIN', 60),
+  deviceOnlineSec: num('DEVICE_ONLINE_SEC', 180),
+};
