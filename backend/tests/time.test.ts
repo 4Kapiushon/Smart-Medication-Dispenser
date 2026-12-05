@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { computeDoseTimes, type ScheduleLike } from '../src/lib/doseTimes';
-import { deviceTransitions } from '../src/lib/doseState';
+import { deviceTransitions, isTakenOnTime } from '../src/lib/doseState';
 import { addDays, isValidHHmm, isValidTimeZone, localDateStr, localHHmm, localToUtc, weekdayOf } from '../src/lib/time';
 
 const IST = 'Europe/Istanbul';
@@ -91,6 +91,20 @@ describe('deviceTransitions', () => {
     assert.ok(rule.from.includes('MISSED'));
     assert.ok(!rule.from.includes('TAKEN'));
     assert.equal(rule.data.confirmedVia, 'DEVICE');
+  });
+
+  it('on time = inside the window and before the dose would be MISSED', () => {
+    const at = (min: number) => new Date(ts.getTime() + min * 60_000);
+    // defaults: window 60, grace 60
+    assert.equal(isTakenOnTime(ts, at(-30), 60, 60), true);
+    assert.equal(isTakenOnTime(ts, at(60), 60, 60), true);
+    assert.equal(isTakenOnTime(ts, at(61), 60, 60), false);
+    assert.equal(isTakenOnTime(ts, at(-61), 60, 60), false);
+    assert.equal(isTakenOnTime(ts, null, 60, 60), false);
+    // grace shorter than the window: confirmed after it was marked MISSED -> late
+    assert.equal(isTakenOnTime(ts, at(2), 60, 2), true);
+    assert.equal(isTakenOnTime(ts, at(4), 60, 2), false);
+    assert.equal(isTakenOnTime(ts, at(-30), 60, 2), true);
   });
 
   it('error keeps the error code', () => {
