@@ -33,7 +33,13 @@ export function AdherenceChart({ data }: { data: Adherence }) {
               cursor={{ fill: 'rgba(30,58,138,0.08)' }}
               contentStyle={{ fontSize: 16, border: '2px solid #111827', borderRadius: 8 }}
             />
-            <Legend wrapperStyle={{ fontSize: 16, color: '#111827' }} />
+            {/* legend text stays dark; the coloured square carries the identity */}
+            <Legend
+              iconType="square"
+              iconSize={14}
+              wrapperStyle={{ fontSize: 16 }}
+              formatter={(value: string) => <span style={{ color: '#111827' }}>{value}</span>}
+            />
             {SERIES.map((s, i) => (
               <Bar
                 key={s.key}

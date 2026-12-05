@@ -94,8 +94,12 @@ export function PageTitle({ children, sub }: { children: ReactNode; sub?: ReactN
   );
 }
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-2xl border-2 border-gray-800 bg-white p-5 ${className}`}>{children}</section>;
+export function Card({ children, className = '', label }: { children: ReactNode; className?: string; label?: string }) {
+  return (
+    <section aria-label={label} className={`rounded-2xl border-2 border-gray-800 bg-white p-5 ${className}`}>
+      {children}
+    </section>
+  );
 }
 
 export function SectionTitle({ children }: { children: ReactNode }) {
@@ -104,12 +108,14 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 
 // ---- messages --------------------------------------------------------------------------------
 
+/** Shows an API error (with validation details) or a plain message string from the page itself. */
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
   const issues = error instanceof ApiError ? error.issues : [];
+  const message = typeof error === 'string' ? error : errorMessage(error);
   return (
     <div role="alert" className="my-3 rounded-xl border-2 border-red-800 bg-red-50 p-4 text-lg text-red-950">
-      <p className="font-semibold">⚠ {errorMessage(error)}</p>
+      <p className="font-semibold">⚠ {message}</p>
       {issues.length > 0 && (
         <ul className="mt-2 list-disc pl-6">
           {issues.map((i, n) => (
