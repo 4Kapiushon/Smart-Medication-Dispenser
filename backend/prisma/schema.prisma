@@ -48,15 +48,32 @@ enum NotificationType {
 }
 
 model User {
-  id             String         @id @default(uuid())
-  email          String         @unique
-  passwordHash   String
-  name           String
-  role           Role
-  createdAt      DateTime       @default(now())
-  patientProfile Patient?       @relation("PatientAccount")
-  careLinks      CareLink[]
-  notifications  Notification[]
+  id                String             @id @default(uuid())
+  email             String             @unique
+  passwordHash      String
+  name              String
+  role              Role
+  createdAt         DateTime           @default(now())
+  // Delivery switches (Notification settings page). In-app notifications are always stored.
+  pushEnabled       Boolean            @default(true)
+  emailEnabled      Boolean            @default(true)
+  patientProfile    Patient?           @relation("PatientAccount")
+  careLinks         CareLink[]
+  notifications     Notification[]
+  pushSubscriptions PushSubscription[]
+}
+
+// One browser/phone that accepted Web Push for a user. Deleted when the push service says it is gone (404/410).
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String // keys.p256dh from the browser
+  auth      String // keys.auth from the browser
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 // A person who takes medication. May have no login (managed by a caregiver).
@@ -178,15 +195,15 @@ model DoseEvent {
 }
 
 model Notification {
-  id         String           @id @default(uuid())
-  userId     String
-  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String           @id @default(uuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   doseEventId String?
-  type       NotificationType
-  message    String
-  channel    String           @default("IN_APP")
-  createdAt  DateTime         @default(now())
-  readAt     DateTime?
+  type        NotificationType
+  message     String
+  channel     String           @default("IN_APP")
+  createdAt   DateTime         @default(now())
+  readAt      DateTime?
 
   @@index([userId, createdAt])
 }
