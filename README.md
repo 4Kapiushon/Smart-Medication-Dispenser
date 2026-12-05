@@ -62,10 +62,31 @@ curl -s localhost:4000/api/patients -H "Authorization: Bearer <token>"      # co
 curl -s localhost:4000/api/patients/<id>/adherence -H "Authorization: Bearer <token>"
 ```
 
-Tests: `npm test` (from `backend/`). Type check: `npm run typecheck`.
+Tests: `npm test` (from `backend/`). Type check: `npm run typecheck`. End-to-end: `npm run e2e` (see below).
 
 Demo accounts (development only, created by `npm run seed`): `admin@example.com`, `patient@example.com`,
 `caregiver@example.com`. Passwords are printed by the seed script. Never use them in production.
+
+## End-to-end test
+
+`backend/tests/e2e.mjs` calls every endpoint of a **running** API (web API and device API), including
+permission and error cases, and plays the dispenser itself. Each run creates its own users, patients and
+devices with unique emails/serials; only the seeded admin account (`npm run seed`) is reused.
+
+```bash
+cd backend
+npm run dev                                   # terminal 1
+npm run e2e                                   # terminal 2 (API_URL defaults to http://localhost:4000)
+API_URL=http://localhost:4001 npm run e2e     # another server
+```
+
+- The missed-dose part (reminder, dispensed, taken, missed, late confirmation, adherence) waits for the
+  scheduler. It runs only when `MISSED_GRACE_MIN` in `backend/.env` is 5 or less (use 2, restart the API)
+  and then takes about 4-5 minutes. With the default 60 it is skipped. `E2E_SKIP_WAIT=1` skips it always.
+- Rate limits are per IP and kept in memory (pairing: 10 per 15 min). One run stays under them; for a
+  second run within 15 minutes restart the API first.
+- Admin login can be changed with `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD`.
+- The test data stays in the database (development only).
 
 ## How it works
 

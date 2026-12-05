@@ -12,6 +12,7 @@
     "start": "node dist/src/server.js",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "e2e": "node tests/e2e.mjs",
     "seed": "tsx prisma/seed.ts",
     "simulator": "tsx simulator/simulator.ts",
     "prisma:generate": "prisma generate",
