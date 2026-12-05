@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 // Browser walkthrough of every page. It needs the whole stack running (see README "Run everything"):
 // database, `npm run seed` + `npm run dev` in backend/, and `npm run dev` here.
+// The "pwa" project tests phone notifications in the BUILT app (service worker), served by
+// `vite preview` on :4173, which is started here when it is not running yet.
 export default defineConfig({
   testDir: './e2e',
   timeout: 120_000,
@@ -19,6 +21,19 @@ export default defineConfig({
     locale: 'en-GB',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    // channel 'chromium' = full Chromium in new headless mode. The default headless shell always
+    // reports Notification.permission as "denied", which would hide the real notification states.
+    { name: 'desktop', testIgnore: /push\.spec\.ts/, use: { ...devices['Desktop Chrome'], channel: 'chromium' } },
+    {
+      name: 'pwa',
+      testMatch: /push\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], channel: 'chromium', baseURL: process.env.PREVIEW_URL ?? 'http://localhost:4173' },
+    },
   ],
+  webServer: {
+    command: 'npm run build && npm run preview',
+    url: process.env.PREVIEW_URL ?? 'http://localhost:4173',
+    reuseExistingServer: true,
+    timeout: 180_000,
+  },
 });

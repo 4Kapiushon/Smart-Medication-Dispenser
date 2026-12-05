@@ -266,6 +266,33 @@ export const en = {
   'notif.type.MISSED_DOSE': 'Missed dose',
   'notif.type.DEVICE_ERROR': 'Dispenser problem',
 
+  'notif.settings': 'Notification settings',
+
+  // notification settings and Web Push
+  'settings.title': 'Notification settings',
+  'settings.intro': 'Every notification is always listed in the app. Here you choose where else it goes.',
+  'settings.channels': 'Where to send notifications',
+  'settings.pushEnabled': 'Send notifications to my phones and browsers',
+  'settings.devices': 'Active on {count} phone(s) or browser(s).',
+  'settings.noDevices': 'Not active on any phone or browser yet. Use the button above on each device.',
+  'settings.emailEnabled': 'Email me about missed doses and dispenser problems',
+  'settings.emailHint': 'Emails go to the address you signed up with.',
+  'settings.emailOff': 'Email is not set up on this server yet.',
+  'push.title': 'Phone notifications',
+  'push.intro': 'Get an alert on this phone or computer when a dose is due, missed, or the dispenser has a problem, even when the app is closed.',
+  'push.turnOn': 'Turn on phone notifications',
+  'push.turnOff': 'Turn off on this device',
+  'push.off': 'Phone notifications are off on this device.',
+  'push.on': 'Phone notifications are on for this device.',
+  'push.blocked': 'Notifications are blocked for this site. Allow them in the browser or phone settings (site settings > Notifications), then reload this page.',
+  'push.unsupported': 'This browser cannot show phone notifications. Try Chrome, Edge, Firefox or Safari.',
+  'push.iosInstall': 'On iPhone and iPad, add this app to the Home Screen first (see below), then open it from there.',
+  'push.noWorker': 'Phone notifications need the installed app (service worker). They do not work on the development server.',
+  'push.serverOff': 'Phone notifications are not set up on this server yet.',
+  'push.failed': 'Could not turn on notifications: {reason}',
+  'push.iphoneTitle': 'iPhone / iPad:',
+  'push.iphoneHelp': 'notifications only work after you add the app to the Home Screen (iOS 16.4 or newer). In Safari tap the Share button, then “Add to Home Screen”. Open the app from the new icon and turn notifications on there.',
+
   // admin
   'admin.pageTitle': 'Administration',
   'admin.title': 'Register a dispenser',

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMarkNotificationRead, useMe, useNotifications, usePatient } from '../api/hooks';
 import type { Notification } from '../api/types';
-import { Button, ErrorBox, PageTitle, QueryState } from '../components/ui';
+import { Button, ErrorBox, LinkButton, PageTitle, QueryState } from '../components/ui';
 import { t, locale } from '../i18n';
 
 const typeIcon: Record<Notification['type'], string> = {
@@ -69,6 +69,9 @@ export default function NotificationsPage() {
   return (
     <div>
       <PageTitle>{t('notif.title')}</PageTitle>
+      <LinkButton to="/notifications/settings" variant="secondary" className="mb-4">
+        ⚙ {t('notif.settings')}
+      </LinkButton>
       <div role="group" aria-label={t('notif.title')} className="mb-4 flex gap-2">
         {[false, true].map((u) => (
           <button

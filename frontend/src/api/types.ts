@@ -116,6 +116,15 @@ export interface Notification {
   readAt: string | null;
 }
 
+export interface NotificationSettings {
+  pushEnabled: boolean;
+  emailEnabled: boolean;
+  pushAvailable: boolean;
+  emailAvailable: boolean;
+  emailApplies: boolean;
+  subscriptions: number;
+}
+
 /** GET /api/config: timing rules of the server (minutes). */
 export interface AppConfig {
   confirmEarlyMin: number;

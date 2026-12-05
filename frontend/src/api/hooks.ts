@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { turnPushOff } from '../lib/push';
 import { ApiError, api } from './client';
 import type {
   Adherence,
@@ -11,6 +12,7 @@ import type {
   Me,
   Medication,
   Notification,
+  NotificationSettings,
   PatientDetail,
   PatientSummary,
   Role,
@@ -71,7 +73,11 @@ export function useRegister() {
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api<void>('POST', '/auth/logout'),
+    mutationFn: async () => {
+      // A shared phone must not keep receiving the previous user's notifications.
+      await turnPushOff().catch(() => undefined);
+      await api<void>('POST', '/auth/logout');
+    },
     onSettled: () => {
       qc.clear();
       qc.setQueryData(['me'], null);
@@ -345,6 +351,30 @@ export function useNotifications(enabled = true) {
     queryFn: () => api<{ notifications: Notification[] }>('GET', '/notifications').then((r) => r.notifications),
     enabled,
     refetchInterval: POLL_MS,
+  });
+}
+
+export function usePushPublicKey() {
+  return useQuery({
+    queryKey: ['pushPublicKey'],
+    queryFn: () => api<{ publicKey: string | null }>('GET', '/push/public-key').then((r) => r.publicKey),
+    staleTime: Infinity,
+  });
+}
+
+export function useNotificationSettings() {
+  return useQuery({
+    queryKey: ['notificationSettings'],
+    queryFn: () => api<NotificationSettings>('GET', '/notification-settings'),
+  });
+}
+
+export function useSaveNotificationSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { pushEnabled?: boolean; emailEnabled?: boolean }) =>
+      api<NotificationSettings>('PUT', '/notification-settings', body),
+    onSuccess: (data) => qc.setQueryData(['notificationSettings'], data),
   });
 }
 

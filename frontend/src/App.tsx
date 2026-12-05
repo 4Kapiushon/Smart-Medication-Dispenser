@@ -10,6 +10,7 @@ import CareHomePage from './pages/CareHome';
 import DevicePage from './pages/Device';
 import HistoryPage from './pages/History';
 import MedicationsPage from './pages/Medications';
+import NotificationSettingsPage from './pages/NotificationSettings';
 import NotificationsPage from './pages/Notifications';
 import SharingPage from './pages/Sharing';
 import SlotTimesPage from './pages/SlotTimes';
@@ -113,6 +114,7 @@ export default function App() {
         </Route>
 
         <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/notifications/settings" element={<NotificationSettingsPage />} />
         <Route
           path="/admin"
           element={
