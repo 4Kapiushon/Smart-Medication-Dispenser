@@ -1,0 +1,33 @@
+@import 'tailwindcss';
+
+/* Large base size: every rem-based size (text, spacing, buttons) grows with it. */
+html {
+  font-size: 20px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  @apply bg-white text-gray-950 antialiased;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    Arial,
+    sans-serif;
+  line-height: 1.5;
+}
+
+/* A thick, always-visible focus ring for keyboard users. */
+:focus-visible {
+  outline: 4px solid #facc15;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px #111827;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
