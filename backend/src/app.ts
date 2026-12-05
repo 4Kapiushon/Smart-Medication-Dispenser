@@ -7,6 +7,8 @@ import { prisma } from './db';
 import { ah } from './lib/errors';
 import { requireAuth } from './middleware/auth';
 import { errorHandler, notFoundHandler } from './middleware/error';
+import { recordResponseTime } from './middleware/responseTime';
+import adminRouter from './routes/admin';
 import authRouter from './routes/auth';
 import deviceApiRouter from './routes/deviceApi';
 import devicesRouter from './routes/devices';
@@ -36,6 +38,18 @@ export function createApp() {
   // Dispenser firmware talks to this (device key auth)
   app.use('/device/v1', deviceApiRouter);
 
+  // Response time of every web API request (admin KPIs). The device API is not measured.
+  app.use('/api', recordResponseTime());
+
+  // Public: timing rules the web app needs to show the right buttons.
+  app.get('/api/config', (_req, res) => {
+    res.json({
+      confirmEarlyMin: config.confirmEarlyMin,
+      onTimeWindowMin: config.onTimeWindowMin,
+      missedGraceMin: config.missedGraceMin,
+    });
+  });
+
   // Web app: /api/auth/* is public (login), everything else needs a signed-in user
   app.use('/api/auth', authRouter);
   app.use(
@@ -46,6 +60,7 @@ export function createApp() {
     dosesRouter,
     devicesRouter,
     notificationsRouter,
+    adminRouter,
   );
 
   app.use(notFoundHandler);

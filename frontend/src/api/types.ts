@@ -115,3 +115,31 @@ export interface Notification {
   createdAt: string;
   readAt: string | null;
 }
+
+/** GET /api/config: timing rules of the server (minutes). */
+export interface AppConfig {
+  confirmEarlyMin: number;
+  onTimeWindowMin: number;
+  missedGraceMin: number;
+}
+
+export interface KpiSummary {
+  count: number;
+  median: number | null;
+  p95: number | null;
+}
+
+export interface Kpis {
+  generatedAt: string;
+  days: number;
+  reminderDelaySec: KpiSummary;
+  apiResponseMs: KpiSummary & { windowHours: number };
+  adherence: {
+    patientId: string;
+    fullName: string;
+    onTime: number;
+    late: number;
+    missed: number;
+    adherencePercent: number | null;
+  }[];
+}

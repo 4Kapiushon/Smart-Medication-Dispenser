@@ -88,6 +88,23 @@ test.describe.serial('walkthrough', () => {
     await card.getByRole('button', { name: 'Save' }).click();
     await expect(card.getByRole('heading', { name: /7\.5 mg/ })).toBeVisible();
 
+    // optional fields can be cleared again (PUT with null)
+    await card.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await card.getByLabel('Instructions').fill('with water');
+    await card.getByLabel('Dispenser compartment').selectOption('MORNING');
+    await card.getByRole('button', { name: 'Save' }).click();
+    await expect(card.getByText('Dispenser compartment: Morning')).toBeVisible();
+    await expect(card.getByText('with water')).toBeVisible();
+    await card.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await expect(card.getByText('To remove the strength or the instructions', { exact: false })).toBeVisible();
+    await card.getByLabel('Strength').fill('');
+    await card.getByLabel('Instructions').fill('');
+    await card.getByLabel('Dispenser compartment').selectOption('');
+    await card.getByRole('button', { name: 'Save' }).click();
+    await expect(card.getByRole('heading', { name: `Walkthrough pill ${tag}`, exact: true })).toBeVisible();
+    await expect(card.getByText('Dispenser compartment', { exact: false })).toHaveCount(0);
+    await expect(card.getByText('with water')).toHaveCount(0);
+
     await card.getByRole('button', { name: '+ Add a time' }).click();
     await card.getByLabel('Time of day').selectOption('EVENING');
     await card.getByLabel('Amount (pills)').fill('2');
@@ -266,6 +283,15 @@ test.describe.serial('walkthrough', () => {
     await login(page, ADMIN);
     await expect(page).toHaveURL(/\/admin$/);
     const serial = `WALK-${tag}`.toUpperCase();
+    // key figures measured by the server
+    await expect(page.getByRole('heading', { name: 'Key figures (last 7 days)' })).toBeVisible();
+    const response = page.getByRole('region', { name: 'API response time' });
+    await expect(response.getByText(/^\d+(\.\d+)? ms$/).first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Reminder delay' })).toBeVisible();
+    const adherenceTable = page.getByRole('table');
+    await expect(adherenceTable.getByRole('row', { name: /Demo Patient/ }).first()).toBeVisible();
+    await shot(page, '31-admin-kpis');
+
     await page.getByLabel('Serial number').fill(serial);
     await page.getByRole('button', { name: 'Register' }).click();
     await expect(page.getByText(`Dispenser ${serial} registered.`)).toBeVisible();
@@ -319,12 +345,14 @@ test.describe.serial('walkthrough', () => {
     await expect(page.getByText('No more doses planned for now.')).toBeVisible();
     const tz = (await page.getByText(/Times are shown in /).textContent())!.match(/shown in (\S+)\./)![1];
 
-    // a dose due in 10 minutes: Night slot = now + 10 min, one medication taken at night
-    const soon = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(
-      new Date(Date.now() + 10 * 60_000),
-    );
+    // "I took it" only appears CONFIRM_EARLY_MIN (GET /api/config) before the dose
+    const { confirmEarlyMin } = (await (await page.request.get('/api/config')).json()) as { confirmEarlyMin: number };
+    const hhmm = (ms: number) =>
+      new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+    const laterMs = Date.now() + (confirmEarlyMin + 15) * 60_000;
+    const later = hhmm(laterMs);
     await page.getByRole('link', { name: 'Dose times', exact: true }).click();
-    await page.getByLabel('Night').fill(soon);
+    await page.getByLabel('Night').fill(later);
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Saved. Planned doses were updated.')).toBeVisible();
     await page.getByRole('link', { name: 'Medications', exact: true }).click();
@@ -336,9 +364,22 @@ test.describe.serial('walkthrough', () => {
     await card.getByLabel('Time of day').selectOption('NIGHT');
     await card.getByRole('button', { name: 'Save' }).click();
     await expect(card.getByText(/1 pill\(s\), Night, Every day/)).toBeVisible();
-
     await page.getByRole('link', { name: 'Today', exact: true }).click();
     const next = page.getByRole('region', { name: 'Next dose' });
+    await expect(next.getByText(later)).toBeVisible();
+    // the slot time drops the seconds, so "from" is the slot minute minus confirmEarlyMin
+    const slotMs = laterMs - (laterMs % 60_000);
+    await expect(next.getByText(`You can tap “I took it” from ${hhmm(slotMs - confirmEarlyMin * 60_000)}.`)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'I took it' })).toHaveCount(0);
+    await shot(page, '50-new-patient-not-yet');
+
+    // a dose due in 10 minutes (inside the window): Night slot = now + 10 min
+    const soon = hhmm(Date.now() + Math.min(10, confirmEarlyMin) * 60_000);
+    await page.getByRole('link', { name: 'Dose times', exact: true }).click();
+    await page.getByLabel('Night').fill(soon);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Saved. Planned doses were updated.')).toBeVisible();
+    await page.getByRole('link', { name: 'Today', exact: true }).click();
     await expect(next.getByText(soon)).toBeVisible();
     await expect(next.getByText('Planned')).toBeVisible();
     await shot(page, '51-new-patient-due');

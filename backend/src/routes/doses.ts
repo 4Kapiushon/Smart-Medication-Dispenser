@@ -3,6 +3,7 @@ import { DoseStatus } from '@prisma/client';
 import { z } from 'zod';
 import { config } from '../config';
 import { prisma } from '../db';
+import { isTooEarlyToConfirm } from '../lib/doseState';
 import { ah, HttpError } from '../lib/errors';
 import { requireAccess } from '../lib/permissions';
 import { computeAdherence } from '../services/adherence';
@@ -64,8 +65,9 @@ router.post(
     if (!dose) throw new HttpError(404, 'Dose not found');
     await requireAccess(req.user!, dose.patientId, 'edit');
 
-    const earliest = dose.scheduledAt.getTime() - config.onTimeWindowMin * 60_000;
-    if (Date.now() < earliest) throw new HttpError(400, 'This dose is not due yet');
+    if (isTooEarlyToConfirm(dose.scheduledAt, new Date(), config.confirmEarlyMin)) {
+      throw new HttpError(400, 'This dose is not due yet');
+    }
 
     const updated = await prisma.doseEvent.updateMany({
       where: {

@@ -41,12 +41,13 @@ function MedicationForm({
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    // An empty field means "no value": on an existing medication, null clears it.
+    const orNull = (v: string) => (v.trim() === '' ? (initial ? null : undefined) : v);
     onSubmit({
       name,
-      // the API cannot clear these optional fields (no null), so an empty field is sent as ''
-      strength: strength.trim() === '' && !initial?.strength ? undefined : strength,
-      instructions: instructions.trim() === '' && !initial?.instructions ? undefined : instructions,
-      compartmentSlot: compartment || undefined,
+      strength: orNull(strength),
+      instructions: orNull(instructions),
+      compartmentSlot: compartment || (initial ? null : undefined),
     });
   }
 
@@ -72,11 +73,11 @@ function MedicationForm({
         value={compartment}
         onChange={setCompartment}
         options={[
-          // once set, the API cannot unset the compartment, so "not set" is only offered for new medications
-          ...(initial?.compartmentSlot ? [] : [{ value: '' as const, label: t('med.compartmentNone') }]),
+          { value: '' as const, label: t('med.compartmentNone') },
           ...SLOTS.map((s) => ({ value: s, label: t(`slot.${s}`) })),
         ]}
       />
+      {initial && <p className="mb-4 text-base text-gray-700">{t('med.clearHint')}</p>}
       <ErrorBox error={error} />
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={pending}>
