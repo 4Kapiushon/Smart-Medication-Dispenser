@@ -48,19 +48,22 @@ enum NotificationType {
 }
 
 model User {
-  id                String             @id @default(uuid())
-  email             String             @unique
-  passwordHash      String
-  name              String
-  role              Role
-  createdAt         DateTime           @default(now())
+  id                 String             @id @default(uuid())
+  email              String             @unique
+  passwordHash       String
+  name               String
+  role               Role
+  createdAt          DateTime           @default(now())
+  // Set when an admin resets the password: every /api route except /api/auth/* answers 403 until the
+  // user picks a new password (POST /api/auth/change-password clears it).
+  mustChangePassword Boolean            @default(false)
   // Delivery switches (Notification settings page). In-app notifications are always stored.
-  pushEnabled       Boolean            @default(true)
-  emailEnabled      Boolean            @default(true)
-  patientProfile    Patient?           @relation("PatientAccount")
-  careLinks         CareLink[]
-  notifications     Notification[]
-  pushSubscriptions PushSubscription[]
+  pushEnabled        Boolean            @default(true)
+  emailEnabled       Boolean            @default(true)
+  patientProfile     Patient?           @relation("PatientAccount")
+  careLinks          CareLink[]
+  notifications      Notification[]
+  pushSubscriptions  PushSubscription[]
 }
 
 // One browser/phone that accepted Web Push for a user. Deleted when the push service says it is gone (404/410).

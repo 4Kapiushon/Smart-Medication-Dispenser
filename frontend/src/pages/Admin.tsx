@@ -1,7 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { useKpis, useRegisterDevice } from '../api/hooks';
-import type { KpiSummary } from '../api/types';
-import { Button, Card, ErrorBox, PageTitle, QueryState, SectionTitle, TextField } from '../components/ui';
+import { useAdminUsers, useKpis, useMe, useRegisterDevice, useResetPassword } from '../api/hooks';
+import type { AdminUser, KpiSummary } from '../api/types';
+import {
+  Button,
+  Card,
+  ConfirmButton,
+  ErrorBox,
+  PageTitle,
+  QueryState,
+  SectionTitle,
+  TextField,
+} from '../components/ui';
 import { t } from '../i18n';
 
 function Secret({ label, value }: { label: string; value: string }) {
@@ -107,6 +116,91 @@ function KpiSection() {
   );
 }
 
+const dateFmt = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+
+function UsersSection() {
+  const users = useAdminUsers();
+  const myId = useMe().data?.user.id;
+  const reset = useResetPassword();
+  // shown once: kept only in this component's state, gone after "hide" or leaving the page
+  const [shown, setShown] = useState<{ name: string; password: string } | null>(null);
+
+  function resetFor(user: AdminUser) {
+    setShown(null);
+    reset.mutate(user.id, {
+      onSuccess: (r) => {
+        setShown({ name: user.name, password: r.temporaryPassword });
+        reset.reset(); // do not keep the password in the mutation state
+      },
+    });
+  }
+
+  return (
+    <section aria-labelledby="users-title" className="mt-8">
+      <h2 id="users-title" className="mb-1 text-2xl font-bold">
+        {t('admin.usersTitle')}
+      </h2>
+      <p className="mb-4 text-lg text-gray-800">{t('admin.usersIntro')}</p>
+      {shown && (
+        <section role="status" className="mb-6 rounded-2xl border-4 border-amber-700 bg-amber-50 p-5">
+          <h3 className="mb-2 text-2xl font-bold">{t('admin.resetDone', { name: shown.name })}</h3>
+          <p className="mb-4 text-xl font-semibold">⚠ {t('admin.tempOnce', { name: shown.name })}</p>
+          <Secret label={t('admin.tempPassword')} value={shown.password} />
+          <Button variant="secondary" onClick={() => setShown(null)}>
+            {t('admin.tempHide')}
+          </Button>
+        </section>
+      )}
+      <ErrorBox error={reset.error} />
+      <QueryState query={users}>
+        {users.data &&
+          (users.data.length === 0 ? (
+            <p className="text-xl">{t('admin.noUsers')}</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table aria-labelledby="users-title" className="w-full border-collapse text-left text-lg">
+                <thead>
+                  <tr className="border-b-2 border-gray-800">
+                    <th className="py-2 pr-4">{t('admin.userName')}</th>
+                    <th className="py-2 pr-4">{t('admin.userEmail')}</th>
+                    <th className="py-2 pr-4">{t('admin.userRole')}</th>
+                    <th className="py-2 pr-4">{t('admin.userCreated')}</th>
+                    <th className="py-2 pr-4">{t('admin.userStatus')}</th>
+                    <th className="py-2">{t('admin.userActions')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.data.map((u) => (
+                    <tr key={u.id} className="border-b border-gray-300 align-top">
+                      <td className="py-2 pr-4">{u.name}</td>
+                      <td className="py-2 pr-4 break-all">{u.email}</td>
+                      <td className="py-2 pr-4">{t(`role.${u.role}`)}</td>
+                      <td className="py-2 pr-4 tabular-nums">{dateFmt.format(new Date(u.createdAt))}</td>
+                      <td className="py-2 pr-4">{u.mustChangePassword ? t('admin.userMustChange') : t('admin.userOk')}</td>
+                      <td className="py-2">
+                        {u.id === myId ? (
+                          <span className="text-base text-gray-700">{t('admin.you')}</span>
+                        ) : (
+                          <ConfirmButton
+                            label={t('admin.resetPassword')}
+                            confirmLabel={t('admin.resetConfirm')}
+                            warning={t('admin.resetWarning', { name: u.name })}
+                            disabled={reset.isPending}
+                            onConfirm={() => resetFor(u)}
+                          />
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+      </QueryState>
+    </section>
+  );
+}
+
 export default function AdminPage() {
   const registerDevice = useRegisterDevice();
   const [serial, setSerial] = useState('');
@@ -148,6 +242,7 @@ export default function AdminPage() {
         </section>
       )}
       <KpiSection />
+      <UsersSection />
     </div>
   );
 }
