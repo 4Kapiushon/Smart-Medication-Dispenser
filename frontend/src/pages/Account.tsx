@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useChangePassword, useMe } from '../api/hooks';
-import { Button, Card, ErrorBox, LinkButton, PageTitle, SectionTitle, SuccessBox, TextField } from '../components/ui';
+import { Button, Card, ErrorBox, LinkButton, PageTitle, PasswordField, SectionTitle, SuccessBox } from '../components/ui';
 import { t } from '../i18n';
 
 /** Account settings for every role: change the sign-in password. */
@@ -48,19 +48,17 @@ export default function AccountPage() {
       <Card label={t('account.changePassword')}>
         <SectionTitle>{t('account.changePassword')}</SectionTitle>
         <form onSubmit={submit} className="max-w-xl">
-          <TextField
+          <PasswordField
             label={t('account.currentPassword')}
-            type="password"
             required
             autoComplete="current-password"
             maxLength={72}
             value={current}
             onChange={edit(setCurrent)}
           />
-          <TextField
+          <PasswordField
             label={t('account.newPassword')}
             hint={t('account.newPasswordHint')}
-            type="password"
             required
             autoComplete="new-password"
             minLength={12}
@@ -68,9 +66,8 @@ export default function AccountPage() {
             value={next}
             onChange={edit(setNext)}
           />
-          <TextField
+          <PasswordField
             label={t('account.repeatPassword')}
-            type="password"
             required
             autoComplete="new-password"
             minLength={12}

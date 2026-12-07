@@ -1,6 +1,7 @@
 import { createApp } from './app';
 import { config } from './config';
 import { prisma } from './db';
+import { logEmailVerificationState } from './services/emailVerification';
 import { flushDeliveries } from './services/notifier';
 import { startScheduler, stopScheduler } from './services/scheduler';
 
@@ -8,6 +9,8 @@ const app = createApp();
 const server = app.listen(config.port, () => {
   console.log(`[api] listening on http://localhost:${config.port} (${config.nodeEnv})`);
   if (config.staticDir) console.log(`[api] serving the web app from ${config.staticDir}`);
+  if (config.mailOutboxDir) console.warn(`[mail] TEST MODE: emails are written to ${config.mailOutboxDir}, not sent`);
+  logEmailVerificationState();
   startScheduler();
 });
 

@@ -16,7 +16,7 @@ async function upsertUser(email: string, name: string, role: 'PATIENT' | 'CAREGI
   return prisma.user.upsert({
     where: { email },
     update: {},
-    create: { email, name, role, passwordHash: await bcrypt.hash(password, 10) },
+    create: { email, name, role, passwordHash: await bcrypt.hash(password, 10), emailVerifiedAt: new Date() },
   });
 }
 

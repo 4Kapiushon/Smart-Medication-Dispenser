@@ -6,7 +6,7 @@ import { Loading, PageTitle } from './components/ui';
 import { t } from './i18n';
 import AccountPage from './pages/Account';
 import AdminPage from './pages/Admin';
-import { LoginPage, RegisterPage } from './pages/Auth';
+import { CheckEmailPage, LoginPage, RegisterPage, VerifyEmailPage } from './pages/Auth';
 import CareHomePage from './pages/CareHome';
 import DevicePage from './pages/Device';
 import HistoryPage from './pages/History';
@@ -62,6 +62,15 @@ export default function App() {
           </PublicOnly>
         }
       />
+      <Route
+        path="/check-email"
+        element={
+          <PublicOnly>
+            <CheckEmailPage />
+          </PublicOnly>
+        }
+      />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/" element={<HomeRedirect />} />
 
       <Route

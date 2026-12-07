@@ -37,14 +37,16 @@ router.post(
     if (targetId === adminId) {
       throw new HttpError(400, 'You cannot reset your own password here. Use Change password on the Account page.');
     }
-    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true } });
+    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, emailVerifiedAt: true } });
     if (!target) throw new HttpError(404, 'User not found');
 
     const password = temporaryPassword();
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await prisma.user.update({
       where: { id: target.id },
-      data: { passwordHash, mustChangePassword: true },
+      // The admin hands the temporary password over in person, which also vouches for the account:
+      // a reset account is never held back by email verification.
+      data: { passwordHash, mustChangePassword: true, emailVerifiedAt: target.emailVerifiedAt ?? new Date() },
       select: ADMIN_USER_SELECT,
     });
     console.log(resetAuditLine(adminId, target.id, new Date()));

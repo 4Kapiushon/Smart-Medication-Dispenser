@@ -1,6 +1,6 @@
 // Times are stored in UTC and always shown in the PATIENT's timezone (not the viewer's),
 // so a caregiver in another country sees the same clock times as the patient.
-import { locale } from '../i18n';
+import { locale, t } from '../i18n';
 
 function parts(utcMs: number, tz: string) {
   const dtf = new Intl.DateTimeFormat('en-US', {
@@ -48,6 +48,15 @@ export function localToUtc(dateStr: string, hhmm: string, tz: string): Date {
 export function addDays(dateStr: string, n: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d) + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** "5 min ago", "3 h ago", "2 days ago" (rounded down). */
+export function formatAgo(seconds: number): string {
+  const min = Math.floor(seconds / 60);
+  if (min < 60) return t('ago.minutes', { n: Math.max(1, min) });
+  const h = Math.floor(min / 60);
+  if (h < 48) return t('ago.hours', { n: h });
+  return t('ago.days', { n: Math.floor(h / 24) });
 }
 
 /** 14:05 */

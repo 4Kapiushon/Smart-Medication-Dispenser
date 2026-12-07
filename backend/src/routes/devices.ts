@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { config } from '../config';
 import { prisma } from '../db';
 import { randomCode, randomToken, safeEqual, sha256Hex } from '../lib/crypto';
+import { DEVICE_ONLINE_WINDOW_SEC, deviceStatus } from '../lib/deviceStatus';
 import { ah, HttpError } from '../lib/errors';
 import { requireAccess } from '../lib/permissions';
 import { requireRole } from '../middleware/auth';
@@ -87,12 +87,11 @@ router.get(
       select: { serial: true, lastSeenAt: true, firmwareVersion: true },
     });
     if (!device) {
-      res.json({ paired: false });
+      res.json({ paired: false, status: 'unpaired', online: false, onlineWindowSec: DEVICE_ONLINE_WINDOW_SEC });
       return;
     }
-    const online =
-      !!device.lastSeenAt && Date.now() - device.lastSeenAt.getTime() < config.deviceOnlineSec * 1000;
-    res.json({ paired: true, online, ...device });
+    // online/offline is decided here, not in the browser (see lib/deviceStatus.ts)
+    res.json({ paired: true, ...deviceStatus(device.lastSeenAt), onlineWindowSec: DEVICE_ONLINE_WINDOW_SEC, ...device });
   }),
 );
 

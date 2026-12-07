@@ -52,11 +52,11 @@ Set these in the platform's dashboard (Railway "Variables", Fly.io `fly secrets 
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | for phone notifications | off | Web Push. Generate with `cd backend && npm run vapid`. Subject: `mailto:team@example.org`. All three or none. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | for email | off | Email to caregivers (missed dose, dispenser problem). Port 587 = STARTTLS, 465 = TLS. |
 | `APP_URL` | with email | | Public address, e.g. `https://dispenser-production.up.railway.app`, used for the link in emails. |
+| `EMAIL_VERIFICATION_REQUIRED` | no | `false` | New accounts must confirm their email before signing in. Needs working SMTP and `APP_URL`, otherwise it stays off with a startup warning. See [configuration.md](configuration.md). |
 | `MISSED_GRACE_MIN` | no | `60` | Minutes after the dose time before it counts as missed (agree with Biomedical). |
 | `ON_TIME_WINDOW_MIN` | no | `60` | +/- minutes that count as "on time" (agree with Biomedical). |
 | `CONFIRM_EARLY_MIN` | no | `15` | "I took it" is accepted from this many minutes before the dose. |
 | `DOSE_HORIZON_DAYS` | no | `3` | How many days ahead doses are planned. |
-| `DEVICE_ONLINE_SEC` | no | `180` | A dispenser counts as online if seen within this many seconds. |
 | `SHUTDOWN_TIMEOUT_MS` | no | `10000` | Maximum time for a graceful shutdown before the process exits anyway. |
 
 ## Railway (recommended)

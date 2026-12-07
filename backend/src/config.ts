@@ -44,6 +44,13 @@ function bool(key: string, fallback: boolean): boolean {
   throw new Error(`Environment variable ${key} must be 1/0 or true/false`);
 }
 
+// Tests only: write emails as JSON files to this folder instead of sending them (a mock mailer for the
+// API e2e test). Never used in production, where a real SMTP server is needed.
+const mailOutboxDir = str('MAIL_OUTBOX_DIR');
+if (mailOutboxDir && nodeEnv === 'production') {
+  throw new Error('MAIL_OUTBOX_DIR is for tests only and cannot be used with NODE_ENV=production.');
+}
+
 export const config = {
   nodeEnv,
   isProd: nodeEnv === 'production',
@@ -61,7 +68,6 @@ export const config = {
   missedGraceMin: num('MISSED_GRACE_MIN', 60),
   onTimeWindowMin: num('ON_TIME_WINDOW_MIN', 60),
   confirmEarlyMin: num('CONFIRM_EARLY_MIN', 15),
-  deviceOnlineSec: num('DEVICE_ONLINE_SEC', 180),
   shutdownTimeoutMs: num('SHUTDOWN_TIMEOUT_MS', 10_000),
   // Public address of the web app, used for links in emails (e.g. https://dispenser.example.org)
   appUrl: str('APP_URL')?.replace(/\/$/, ''),
@@ -79,4 +85,8 @@ export const config = {
           from: mailFrom,
         }
       : null,
+  mailOutboxDir,
+  // Requested by the operator. It only takes effect when email can really be sent and APP_URL is set
+  // (see services/emailVerification.ts); otherwise the server warns at startup and leaves it off.
+  emailVerificationRequested: bool('EMAIL_VERIFICATION_REQUIRED', false),
 };
