@@ -1,9 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
-import { useLogin, useRegister } from '../api/hooks';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { ApiError } from '../api/client';
+import { useLogin, useRegister, useResendVerification, useVerifyEmail } from '../api/hooks';
 import type { Role } from '../api/types';
 import { homeFor } from '../lib/roles';
-import { Button, ErrorBox, SelectField, TextField } from '../components/ui';
+import { Button, ErrorBox, PasswordField, SelectField, SuccessBox, TextField } from '../components/ui';
 import { t } from '../i18n';
 import { allTimeZones, browserTimeZone } from '../lib/time';
 
@@ -41,7 +42,14 @@ export function LoginPage() {
     e.preventDefault();
     login.mutate(
       { email: email.trim(), password },
-      { onSuccess: (data) => navigate(from && from !== '/' ? from : homeFor(data.user.role), { replace: true }) },
+      {
+        onSuccess: (data) => navigate(from && from !== '/' ? from : homeFor(data.user.role), { replace: true }),
+        onError: (err) => {
+          if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
+            navigate('/check-email', { state: { email: email.trim(), reason: 'notVerified' } satisfies CheckEmailState });
+          }
+        },
+      },
     );
   }
 
@@ -49,9 +57,8 @@ export function LoginPage() {
     <AuthShell title={t('auth.loginTitle')}>
       <form onSubmit={submit}>
         <TextField label={t('auth.email')} type="email" value={email} onChange={setEmail} required autoComplete="email" />
-        <TextField
+        <PasswordField
           label={t('auth.password')}
-          type="password"
           value={password}
           onChange={setPassword}
           required
@@ -87,7 +94,12 @@ export function RegisterPage() {
     e.preventDefault();
     register.mutate(
       { name: name.trim(), email: email.trim(), password, role, ...(role === 'PATIENT' ? { timezone } : {}) },
-      { onSuccess: (data) => navigate(homeFor(data.user.role), { replace: true }) },
+      {
+        onSuccess: (data) =>
+          'verificationRequired' in data
+            ? navigate('/check-email', { replace: true, state: { email: data.email, reason: 'sent' } satisfies CheckEmailState })
+            : navigate(homeFor(data.user.role), { replace: true }),
+      },
     );
   }
 
@@ -122,10 +134,9 @@ export function RegisterPage() {
         </fieldset>
         <TextField label={t('auth.name')} value={name} onChange={setName} required maxLength={100} autoComplete="name" />
         <TextField label={t('auth.email')} type="email" value={email} onChange={setEmail} required autoComplete="email" />
-        <TextField
+        <PasswordField
           label={t('auth.password')}
           hint={t('auth.passwordHint')}
-          type="password"
           value={password}
           onChange={setPassword}
           required
@@ -152,6 +163,88 @@ export function RegisterPage() {
         <Link to="/login" className="font-semibold text-blue-900 underline">
           {t('auth.goLogin')}
         </Link>
+      </p>
+    </AuthShell>
+  );
+}
+
+interface CheckEmailState {
+  email: string;
+  /** sent = just registered; notVerified = tried to sign in before confirming */
+  reason: 'sent' | 'notVerified';
+}
+
+/** After registering (or signing in too early) while email verification is required. */
+export function CheckEmailPage() {
+  const state = useLocation().state as CheckEmailState | null;
+  const resend = useResendVerification();
+  const [email, setEmail] = useState(state?.email ?? '');
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    resend.mutate(email.trim());
+  }
+
+  return (
+    <AuthShell title={t('auth.checkEmailTitle')}>
+      {state?.email && (
+        <p className="mb-3 text-xl">
+          {t(state.reason === 'notVerified' ? 'auth.checkEmailNotVerified' : 'auth.checkEmailSent', { email: state.email })}
+        </p>
+      )}
+      <p className="mb-6 text-lg">{t('auth.checkEmailExpiry')}</p>
+      <form onSubmit={submit}>
+        {!state?.email && (
+          <TextField label={t('auth.email')} type="email" value={email} onChange={setEmail} required autoComplete="email" />
+        )}
+        <div aria-live="polite">{resend.isSuccess && <SuccessBox>{t('auth.resent')}</SuccessBox>}</div>
+        <ErrorBox error={resend.error} />
+        <Button type="submit" variant="secondary" disabled={resend.isPending}>
+          {resend.isPending ? t('auth.resending') : t('auth.resend')}
+        </Button>
+      </form>
+      <p className="mt-6 text-lg">
+        <Link to="/login" className="font-semibold text-blue-900 underline">
+          {t('auth.goLogin')}
+        </Link>
+      </p>
+    </AuthShell>
+  );
+}
+
+/**
+ * The link from the email: /verify-email?token=... The token is sent only when the user presses the button,
+ * so mail scanners that open links cannot use up the single-use link.
+ */
+export function VerifyEmailPage() {
+  const [params] = useSearchParams();
+  const token = params.get('token') ?? '';
+  const verify = useVerifyEmail();
+
+  return (
+    <AuthShell title={t('auth.verifyTitle')}>
+      {!token ? (
+        <ErrorBox error={t('auth.verifyMissing')} />
+      ) : verify.isSuccess ? (
+        <SuccessBox>{t('auth.verified')}</SuccessBox>
+      ) : (
+        <>
+          <p className="mb-6 text-xl">{t('auth.verifyIntro')}</p>
+          <ErrorBox error={verify.error} />
+          <Button big disabled={verify.isPending} onClick={() => verify.mutate(token)}>
+            {verify.isPending ? t('auth.verifying') : t('auth.verifyButton')}
+          </Button>
+        </>
+      )}
+      <p className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-lg">
+        <Link to="/login" className="font-semibold text-blue-900 underline">
+          {t('auth.goLogin')}
+        </Link>
+        {(!token || verify.isError) && (
+          <Link to="/check-email" className="font-semibold text-blue-900 underline">
+            {t('auth.resend')}
+          </Link>
+        )}
       </p>
     </AuthShell>
   );

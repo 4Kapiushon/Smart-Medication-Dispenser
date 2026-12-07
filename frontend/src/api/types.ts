@@ -100,9 +100,20 @@ export interface Adherence {
   byDay: DayStats[];
 }
 
+/** GET /patients/:id/device. Online/offline is decided by the server (DEVICE_ONLINE_WINDOW_SEC). */
 export type DeviceInfo =
-  | { paired: false }
-  | { paired: true; online: boolean; serial: string; lastSeenAt: string | null; firmwareVersion: string | null };
+  | { paired: false; status: 'unpaired'; online: false; onlineWindowSec: number }
+  | {
+      paired: true;
+      status: 'online' | 'offline';
+      online: boolean;
+      /** seconds since the server last heard from the dispenser, null if never */
+      secondsSinceSeen: number | null;
+      onlineWindowSec: number;
+      serial: string;
+      lastSeenAt: string | null;
+      firmwareVersion: string | null;
+    };
 
 export interface CareLink {
   id: string;

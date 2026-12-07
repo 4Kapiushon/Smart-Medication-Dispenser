@@ -157,7 +157,8 @@ test.describe.serial('walkthrough', () => {
     await page.getByRole('link', { name: 'Dispenser', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Paired dispenser' })).toBeVisible();
     await expect(page.getByText('SIM-0001')).toBeVisible();
-    await expect(page.getByText(/(Online|Offline)$/)).toBeVisible();
+    // online/offline is decided by the server; the simulator may or may not be running
+    await expect(page.getByTestId('device-badge')).toHaveText(/^Dispenser status: [✓✕](Online|Offline \(.+\))$/);
     await shot(page, '06-patient-device');
     await page.getByRole('button', { name: 'Unpair dispenser' }).click();
     await page.getByRole('alert').getByRole('button', { name: 'Unpair dispenser' }).click();
@@ -326,7 +327,7 @@ test.describe.serial('walkthrough', () => {
     await page.getByLabel('Pairing code').fill(pairing);
     await page.getByRole('button', { name: 'Pair dispenser' }).click();
     await expect(page.getByRole('heading', { name: 'Paired dispenser' })).toBeVisible();
-    await expect(page.getByText('Not seen yet')).toBeVisible();
+    await expect(page.getByText('Not seen yet', { exact: true })).toBeVisible();
     await logout(page);
   });
 
@@ -353,7 +354,8 @@ test.describe.serial('walkthrough', () => {
     await register(page, 'Patient', `New Patient ${tag}`, `walk_pt_${tag}@example.com`, 'Asia/Tokyo');
     await expect(page).toHaveURL(/\/app$/);
     await expect(page.getByText('Times are shown in Asia/Tokyo.', { exact: false })).toBeVisible();
-    await expect(page.getByText('No more doses planned for now.')).toBeVisible();
+    // no medications yet: the empty state offers the next steps instead of "No more doses planned"
+    await expect(page.getByRole('heading', { name: 'No medications yet' })).toBeVisible();
     const tz = (await page.getByText(/Times are shown in /).textContent())!.match(/shown in (\S+)\./)![1];
 
     // "I took it" only appears CONFIRM_EARLY_MIN (GET /api/config) before the dose

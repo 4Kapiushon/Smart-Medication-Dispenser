@@ -11,6 +11,8 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public issues: ValidationIssue[] = [],
+    /** machine-readable reason from the API, e.g. EMAIL_NOT_VERIFIED */
+    public code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -49,7 +51,7 @@ export async function api<T>(method: Method, path: string, body?: unknown): Prom
   }
 
   if (!res.ok) {
-    const obj = (data ?? {}) as { error?: unknown; issues?: ValidationIssue[] };
+    const obj = (data ?? {}) as { error?: unknown; issues?: ValidationIssue[]; code?: unknown };
     const message =
       typeof obj.error === 'string' && obj.error
         ? obj.error
@@ -58,7 +60,12 @@ export async function api<T>(method: Method, path: string, body?: unknown): Prom
           : res.status >= 500 // e.g. 502 from the dev proxy when the API is not running
             ? t('error.network')
             : t('error.generic');
-    throw new ApiError(res.status, message, Array.isArray(obj.issues) ? obj.issues : []);
+    throw new ApiError(
+      res.status,
+      message,
+      Array.isArray(obj.issues) ? obj.issues : [],
+      typeof obj.code === 'string' ? obj.code : undefined,
+    );
   }
   return data as T;
 }

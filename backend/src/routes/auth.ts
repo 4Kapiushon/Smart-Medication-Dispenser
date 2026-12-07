@@ -5,9 +5,11 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { ah, HttpError } from '../lib/errors';
 import { DEFAULT_SLOT_TIMES, SLOTS } from '../lib/doseTimes';
+import { hashVerificationToken, isTokenUsable, resendAllowed } from '../lib/emailVerification';
 import { changePasswordSchema } from '../lib/passwordChange';
 import { isValidTimeZone } from '../lib/time';
 import { COOKIE_NAME, cookieOptions, requireAuth, signToken } from '../middleware/auth';
+import { emailVerificationRequired, sendVerificationLink } from '../services/emailVerification';
 
 const router = Router();
 
@@ -50,10 +52,19 @@ router.post(
   ah(async (req, res) => {
     const body = registerSchema.parse(req.body);
     const passwordHash = await bcrypt.hash(body.password, 10);
+    const mustVerify = emailVerificationRequired();
 
     const { user, patientId } = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
-        data: { email: body.email, passwordHash, name: body.name, role: body.role },
+        // While verification is not required, a new account counts as verified, so switching the
+        // requirement on later never locks out people who signed up before.
+        data: {
+          email: body.email,
+          passwordHash,
+          name: body.name,
+          role: body.role,
+          emailVerifiedAt: mustVerify ? null : new Date(),
+        },
       });
       let patientId: string | null = null;
       if (body.role === 'PATIENT') {
@@ -71,6 +82,13 @@ router.post(
       return { user, patientId };
     });
 
+    if (mustVerify) {
+      // No session yet: the user signs in after opening the link in the email.
+      await sendVerificationLink(user);
+      res.status(201).json({ verificationRequired: true, email: user.email });
+      return;
+    }
+
     const token = signToken({ id: user.id, role: user.role });
     res.cookie(COOKIE_NAME, token, cookieOptions);
     // `token` in the body is for API tools and tests; the web app should rely on the httpOnly cookie.
@@ -86,10 +104,70 @@ router.post(
     const user = await prisma.user.findUnique({ where: { email: body.email } });
     const ok = await bcrypt.compare(body.password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !ok) throw new HttpError(401, 'Wrong email or password');
+    // Checked only after a correct password, so this answer reveals nothing to someone guessing emails.
+    if (!user.emailVerifiedAt && emailVerificationRequired()) {
+      throw new HttpError(403, 'Please confirm your email address first. Check your inbox for the link.', 'EMAIL_NOT_VERIFIED');
+    }
 
     const token = signToken({ id: user.id, role: user.role });
     res.cookie(COOKIE_NAME, token, cookieOptions);
     res.json({ user: publicUser(user), token });
+  }),
+);
+
+// ---- email verification (only does something when EMAIL_VERIFICATION_REQUIRED is in effect) ----
+
+const verifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+
+// The web page /verify-email?token=... sends the token here when the user presses "Confirm my email"
+// (a button, not on page load, so mail scanners that open links cannot use up the single-use link).
+router.post(
+  '/verify-email',
+  verifyLimiter,
+  ah(async (req, res) => {
+    const { token } = z.object({ token: z.string().trim().min(16).max(200) }).parse(req.body);
+    const tokenHash = hashVerificationToken(token);
+    const now = new Date();
+    const user = await prisma.user.findUnique({
+      where: { emailVerifyTokenHash: tokenHash },
+      select: { id: true, emailVerifyExpiresAt: true },
+    });
+    if (!user || !isTokenUsable(user.emailVerifyExpiresAt, now)) {
+      throw new HttpError(400, 'This link is not valid or has expired. Request a new one.', 'INVALID_TOKEN');
+    }
+    // Single use: only the request that clears the hash wins, even if two arrive at the same moment.
+    const used = await prisma.user.updateMany({
+      where: { id: user.id, emailVerifyTokenHash: tokenHash },
+      data: { emailVerifiedAt: now, emailVerifyTokenHash: null, emailVerifyExpiresAt: null },
+    });
+    if (used.count === 0) {
+      throw new HttpError(400, 'This link is not valid or has expired. Request a new one.', 'INVALID_TOKEN');
+    }
+    res.json({ verified: true });
+  }),
+);
+
+// Strict per IP; on top of that one email per account per RESEND_COOLDOWN_SEC.
+const resendLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
+
+// Always the same answer, whether or not the email has an account or is already verified.
+router.post(
+  '/resend-verification',
+  resendLimiter,
+  ah(async (req, res) => {
+    const { email } = z
+      .object({ email: z.string().email().max(254).transform((s) => s.trim().toLowerCase()) })
+      .parse(req.body);
+    if (emailVerificationRequired()) {
+      const user = await prisma.user.findUnique({
+        where: { email },
+        select: { id: true, email: true, name: true, emailVerifiedAt: true, emailVerifyExpiresAt: true },
+      });
+      if (user && !user.emailVerifiedAt && resendAllowed(user.emailVerifyExpiresAt)) {
+        await sendVerificationLink(user);
+      }
+    }
+    res.status(202).json({ message: 'If this address has an account that still needs confirming, a new link is on its way.' });
   }),
 );
 

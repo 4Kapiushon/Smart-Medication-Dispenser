@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useAdherence, useDoses, useMedications, useNotifications } from '../api/hooks';
+import { useAdherence, useDevice, useDoses, useMedications, useNotifications } from '../api/hooks';
 import { AdherenceBadge } from '../components/AdherenceBadge';
 import { AdherenceChart } from '../components/AdherenceChart';
+import { DeviceBadge } from '../components/DeviceBadge';
 import { DoseList } from '../components/Doses';
 import { Card, InfoBox, QueryState, SectionTitle } from '../components/ui';
 import { t } from '../i18n';
@@ -27,6 +28,7 @@ export default function CarePatientPage() {
   const recentDoses = useDoses(patientId, recent.from, recent.to);
   const meds = useMedications(patientId);
   const notifications = useNotifications();
+  const device = useDevice(patientId); // polls every 15 s like the rest of the page
 
   const doseIds = new Set((recentDoses.data ?? []).map((d) => d.id));
   const patientNotifications = (notifications.data ?? []).filter((n) => n.doseEventId && doseIds.has(n.doseEventId));
@@ -34,7 +36,10 @@ export default function CarePatientPage() {
   return (
     <div className="flex flex-col gap-6">
       {!canEdit && <InfoBox>{t('patient.viewOnly')}</InfoBox>}
-      <p className="text-base text-gray-700">{t('app.timesIn', { timezone })}</p>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        {device.data && <DeviceBadge device={device.data} />}
+        <p className="text-base text-gray-700">{t('app.timesIn', { timezone })}</p>
+      </div>
 
       <Card>
         <div className="mb-4 flex flex-wrap items-center gap-3">

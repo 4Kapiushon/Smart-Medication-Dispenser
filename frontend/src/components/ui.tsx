@@ -215,12 +215,15 @@ export function TextField({
   minLength,
   min,
   max,
+  placeholder,
 }: {
   label: string;
   hint?: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
+  /** Only an example. The label always stays visible: a placeholder never replaces it. */
+  placeholder?: string;
   required?: boolean;
   autoComplete?: string;
   maxLength?: number;
@@ -243,8 +246,78 @@ export function TextField({
           minLength={minLength}
           min={min}
           max={max}
+          placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
         />
+      )}
+    </Field>
+  );
+}
+
+function EyeIcon({ crossed }: { crossed: boolean }) {
+  // stroke="currentColor": stays visible in Windows high-contrast mode
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {crossed && <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
+/**
+ * Password input with a show/hide button inside the field. Hidden by default. The button is a real
+ * <button> (Tab + Enter/Space) whose accessible name says what it will do: "Show password" / "Hide password".
+ */
+export function PasswordField({
+  label,
+  hint,
+  value,
+  onChange,
+  required,
+  autoComplete,
+  maxLength,
+  minLength,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  onChange: (v: string) => void;
+  required?: boolean;
+  autoComplete: 'current-password' | 'new-password';
+  maxLength?: number;
+  minLength?: number;
+}) {
+  const [shown, setShown] = useState(false);
+  return (
+    <Field label={label} hint={hint}>
+      {(id, describedBy) => (
+        <div className="relative">
+          <input
+            id={id}
+            aria-describedby={describedBy}
+            className={`${inputClass} pr-16`}
+            type={shown ? 'text' : 'password'}
+            value={value}
+            required={required}
+            autoComplete={autoComplete}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={maxLength}
+            minLength={minLength}
+            onChange={(e) => onChange(e.target.value)}
+          />
+          <button
+            type="button"
+            aria-controls={id}
+            onClick={() => setShown((v) => !v)}
+            className="absolute top-1/2 right-1 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-lg text-gray-900 hover:bg-gray-100"
+          >
+            <EyeIcon crossed={shown} />
+            <span className="sr-only">{shown ? t('auth.hidePassword') : t('auth.showPassword')}</span>
+          </button>
+        </div>
       )}
     </Field>
   );

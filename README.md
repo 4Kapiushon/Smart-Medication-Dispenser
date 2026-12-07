@@ -97,6 +97,8 @@ These are current defaults, **to agree with the Biomedical team**.
 | `CONFIRM_EARLY_MIN` | 15 | "I took it" is accepted at most 15 minutes before the dose time. |
 | Slot times | 08:00, 13:00, 19:00, 22:00 | Default Morning, Noon, Evening and Night times. Each patient can change them in the app. |
 | Adherence badge | 90% / 70% | Green at 90% or more, amber at 70% or more, red below 70%. |
+| Dispenser online window | 120 s | The dispenser shows as "Online" if it was heard from in the last 2 minutes (it reports every 30-60 s). |
+| `EMAIL_VERIFICATION_REQUIRED` | off | When on, new accounts must confirm their email (link valid 24 hours) before signing in. Needs a working mail server and `APP_URL`; otherwise it stays off. Existing accounts are not affected. |
 
 All settings: [docs/configuration.md](docs/configuration.md).
 

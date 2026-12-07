@@ -8,8 +8,20 @@
 // The script plays the dispenser itself (device API), so results do not depend on the simulator.
 // The missed-dose part waits for the scheduler: it runs when MISSED_GRACE_MIN (read from backend/.env,
 // the same file the API reads) is 5 or less, and takes about 2 + MISSED_GRACE_MIN minutes.
+// The email-verification part starts a SECOND API from this checkout (EMAIL_VERIFICATION_REQUIRED=1, emails
+// written to a temporary folder instead of sent) for a few seconds; E2E_SKIP_VERIFICATION=1 skips it.
+// A few checks change timestamps directly in the database (DATABASE_URL from backend/.env); they are
+// skipped when that database cannot be reached.
 import 'dotenv/config';
-import { createECDH, randomBytes } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createECDH, createHash, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import prismaPkg from '@prisma/client';
 
 const BASE = (process.env.API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com';
@@ -17,6 +29,21 @@ const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'Admin12345!';
 const GRACE_MIN = Number(process.env.MISSED_GRACE_MIN ?? 60);
 const RUN_DOSE_TIMING = GRACE_MIN <= 5 && process.env.E2E_SKIP_WAIT !== '1';
 const TZ = 'Europe/Istanbul';
+const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DEVICE_ONLINE_WINDOW_SEC = 120; // backend/src/lib/deviceStatus.ts
+const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+
+// Direct database access for checks that need time to pass (null = not reachable: those checks are skipped)
+let db = null;
+async function connectDb() {
+  try {
+    const client = new prismaPkg.PrismaClient();
+    await client.$queryRaw`SELECT 1`;
+    return client;
+  } catch {
+    return null;
+  }
+}
 
 let pass = 0;
 let fail = 0;
@@ -74,7 +101,46 @@ async function register(tag, kind, role) {
   return { token: r.body.token, patientId: r.body.patientId, name: `E2E ${kind} ${tag}`, headers: r.headers };
 }
 
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+/** Starts a second API from this checkout with extra settings. Returns its URL, its log and a stop(). */
+async function startApi(env) {
+  const port = await freePort();
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
+    cwd: BACKEND_DIR,
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'development', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (d) => (output += d));
+  child.stderr.on('data', (d) => (output += d));
+  const url = `http://127.0.0.1:${port}`;
+  const stop = () => new Promise((resolve) => {
+    if (child.exitCode !== null) return resolve();
+    child.once('exit', () => resolve());
+    child.kill();
+  });
+  for (let i = 0; i < 60; i++) {
+    if (child.exitCode !== null) break;
+    const ok = await fetch(`${url}/health`).then((r) => r.ok).catch(() => false);
+    if (ok) return { url, log: () => output, stop };
+    await sleep(500);
+  }
+  await stop();
+  throw new Error(`second API did not start:\n${output}`);
+}
+
 async function main() {
+  db = await connectDb();
   const health = await req('GET', '/health').catch((err) => ({ status: 0, body: String(err) }));
   if (health.status !== 200) {
     console.error(`API not reachable at ${BASE} (${health.status}): start it with "npm run dev".`);
@@ -117,6 +183,20 @@ async function main() {
   check('no token 401', (await req('GET', '/api/auth/me')).status === 401);
   check('bad token 401', (await req('GET', '/api/patients', { token: 'x.y.z' })).status === 401);
   check('logout 204', (await req('POST', '/api/auth/logout')).status === 204);
+
+  console.log('# email verification OFF (default): nothing changes');
+  check('register signs in at once (token, no verificationRequired)', !!patient.token && !('verificationRequired' in (me.body ?? {})));
+  const resendOff = await req('POST', '/api/auth/resend-verification', { body: { email: `e2e_patient_${tag}@example.com` } });
+  const resendOffUnknown = await req('POST', '/api/auth/resend-verification', { body: { email: `nobody_${tag}@example.com` } });
+  check('resend-verification: 202, same answer for a known and an unknown email',
+    resendOff.status === 202 && resendOffUnknown.status === 202 && JSON.stringify(resendOff.body) === JSON.stringify(resendOffUnknown.body), [resendOff.body, resendOffUnknown.body]);
+  const badVerify = await req('POST', '/api/auth/verify-email', { body: { token: 'f'.repeat(64) } });
+  check('verify-email with an unknown token 400', badVerify.status === 400 && badVerify.body?.code === 'INVALID_TOKEN', badVerify.body);
+  check('verify-email without token 400', (await req('POST', '/api/auth/verify-email', { body: {} })).status === 400);
+  if (db) {
+    const u = await db.user.findUnique({ where: { email: `e2e_patient_${tag}@example.com` }, select: { emailVerifiedAt: true, emailVerifyTokenHash: true } });
+    check('account registered while verification is off counts as verified (DB)', !!u?.emailVerifiedAt && u.emailVerifyTokenHash === null, u);
+  }
 
   console.log('# change password');
   const pwUser = await register(tag, 'pwchange', 'DOCTOR');
@@ -313,7 +393,8 @@ async function main() {
   check('old device after unpair: schedule 409', (await req('GET', '/device/v1/schedule', { key: keyA })).status === 409);
   check('old device after unpair: events 409', (await req('POST', '/device/v1/events', { key: keyA, body: { doseId: nightDoses[0].id, type: 'dispensed' } })).status === 409);
   check('old device after unpair: heartbeat paired=false', (await req('POST', '/device/v1/heartbeat', { key: keyA, body: {} })).body.paired === false);
-  check('GET patient device after unpair: paired=false', (await req('GET', `/api/patients/${P}/device`, { token: patient.token })).body.paired === false);
+  const unpairedView = (await req('GET', `/api/patients/${P}/device`, { token: patient.token })).body;
+  check('GET patient device after unpair: paired=false, status unpaired', unpairedView.paired === false && unpairedView.status === 'unpaired' && unpairedView.online === false, unpairedView);
   check('unpair again 404', (await req('DELETE', `/api/patients/${P}/device`, { token: patient.token })).status === 404);
   const p2 = await pair(patient.token, { serial: serialA, pairingCode: newCode, patientId: P });
   check('re-pair with the new code', p2.status === 200 && p2.body.paired === true, p2.body);
@@ -327,6 +408,30 @@ async function main() {
   check('heartbeat', hb.status === 200 && hb.body.paired === true && hb.body.serverTime, hb.body);
   const view2 = await req('GET', `/api/patients/${P}/device`, { token: patient.token });
   check('device shows online + firmware', view2.body.online === true && view2.body.firmwareVersion === 'e2e-1.0', view2.body);
+  check('badge data: status online, seen just now, window 120 s, lastSeenAt set',
+    view2.body.status === 'online' && view2.body.secondsSinceSeen >= 0 && view2.body.secondsSinceSeen <= 5 &&
+    view2.body.onlineWindowSec === DEVICE_ONLINE_WINDOW_SEC && !Number.isNaN(Date.parse(view2.body.lastSeenAt)), view2.body);
+  check('caregiver (viewer) gets the same badge data', (await req('GET', `/api/patients/${P}/device`, { token: caregiver.token })).body.status === 'online');
+  {
+    // device B: paired with the stranger's patient but never sent anything -> offline, never seen
+    const S = stranger.patientId;
+    const pb = await pair(stranger.token, { serial: devB.body.device.serial, pairingCode: devB.body.pairingCode, patientId: S });
+    const never = (await req('GET', `/api/patients/${S}/device`, { token: stranger.token })).body;
+    check('badge data: paired but never seen -> offline, secondsSinceSeen null', pb.status === 200 && never.status === 'offline' && never.online === false && never.secondsSinceSeen === null && never.lastSeenAt === null, never);
+    if (db) {
+      await db.device.update({ where: { serial: devB.body.device.serial }, data: { lastSeenAt: new Date(Date.now() - 5 * 60_000) } });
+      const old = (await req('GET', `/api/patients/${S}/device`, { token: stranger.token })).body;
+      check('badge data: last seen 5 min ago -> offline, secondsSinceSeen ~300', old.status === 'offline' && old.secondsSinceSeen >= 299 && old.secondsSinceSeen <= 305, old);
+      await db.device.update({ where: { serial: devB.body.device.serial }, data: { lastSeenAt: new Date(Date.now() - (DEVICE_ONLINE_WINDOW_SEC - 5) * 1000) } });
+      check('badge data: last seen 115 s ago -> still online', (await req('GET', `/api/patients/${S}/device`, { token: stranger.token })).body.status === 'online');
+      await db.device.update({ where: { serial: devB.body.device.serial }, data: { lastSeenAt: new Date(Date.now() - (DEVICE_ONLINE_WINDOW_SEC + 5) * 1000) } });
+      check('badge data: last seen 125 s ago -> offline', (await req('GET', `/api/patients/${S}/device`, { token: stranger.token })).body.status === 'offline');
+    } else {
+      log('database not reachable: "last seen N min ago" checks skipped');
+    }
+    await req('POST', '/device/v1/heartbeat', { key: devB.body.apiKey, body: {} });
+    check('badge data: a heartbeat brings it back online', (await req('GET', `/api/patients/${S}/device`, { token: stranger.token })).body.status === 'online');
+  }
   const sched = await req('GET', '/device/v1/schedule?hours=48', { key: keyA });
   check('schedule shape (contract)', sched.status === 200 && sched.body.serverTime && sched.body.doses.length >= 1 &&
     sched.body.doses.every((d) => d.doseId && d.scheduledAt && d.status && d.slot && d.amount && d.medication && 'strength' in d), sched.body);
@@ -404,6 +509,13 @@ async function main() {
   const afterLogin = await req('POST', '/api/auth/login', { body: { email: pwEmail, password: RESET_NEW_PW } });
   check('new password signs in, flag cleared', afterLogin.status === 200 && afterLogin.body.user?.mustChangePassword === false, afterLogin.body?.user);
 
+  // ---------------------------------------------------------------- email verification ON
+  if (process.env.E2E_SKIP_VERIFICATION === '1' || !existsSync(path.join(BACKEND_DIR, 'src', 'server.ts'))) {
+    console.log('# email verification ON: SKIPPED (E2E_SKIP_VERIFICATION=1 or no source checkout)');
+  } else {
+    await emailVerificationOn(tag);
+  }
+
   // ---------------------------------------------------------------- dose timing
   if (!RUN_DOSE_TIMING) {
     console.log(
@@ -477,6 +589,124 @@ async function main() {
   check('KPI adherence row for the patient = 33.3%', k2.adherence.find((a) => a.patientId === P)?.adherencePercent === 33.3, k2.adherence.find((a) => a.patientId === P));
 }
 
+/** Email verification with EMAIL_VERIFICATION_REQUIRED=1 on a second API whose emails go to a folder. */
+async function emailVerificationOn(tag) {
+  console.log('# email verification ON (second API, emails written to a temporary folder)');
+  // Without SMTP the requirement must refuse to switch on, so nobody is locked out.
+  const noMail = await startApi({ EMAIL_VERIFICATION_REQUIRED: '1', SMTP_HOST: '', MAIL_FROM: '', MAIL_OUTBOX_DIR: '', APP_URL: 'http://localhost:5173' });
+  try {
+    check('no SMTP: clear warning at startup, requirement stays off', /WARNING: EMAIL_VERIFICATION_REQUIRED is set, but email is not configured/.test(noMail.log()), noMail.log().slice(-400));
+    const r = await fetch(`${noMail.url}/api/auth/register`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `e2e_nomail_${tag}@example.com`, password: 'E2eTest12345!', name: 'No mail', role: 'DOCTOR' }),
+    });
+    const body = await r.json();
+    check('no SMTP: registering still signs in (not locked out)', r.status === 201 && !!body.token && !body.verificationRequired, body);
+  } finally {
+    await noMail.stop();
+  }
+
+  const outbox = await mkdtemp(path.join(tmpdir(), 'e2e-outbox-'));
+  const api = await startApi({ EMAIL_VERIFICATION_REQUIRED: '1', MAIL_OUTBOX_DIR: outbox, APP_URL: 'http://localhost:5173' });
+  const call = async (method, p, { token, body } = {}) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(api.url + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    if (/passwordHash|\$2[aby]\$\d\d\$/.test(text)) hashLeaks.push(`${method} ${p} (verification API)`);
+    return { status: res.status, body: text ? JSON.parse(text) : null, headers: res.headers };
+  };
+  const mails = async (to) => {
+    await sleep(400); // emails are sent in the background
+    const out = [];
+    for (const f of (await readdir(outbox)).sort()) {
+      const m = JSON.parse(await readFile(path.join(outbox, f), 'utf8'));
+      if (m.to === to) out.push(m);
+    }
+    return out;
+  };
+  const tokenOf = (m) => m?.text.match(/\/verify-email\?token=([0-9a-f]+)/)?.[1];
+  const PW = 'E2eTest12345!';
+  try {
+    check('startup log says verification is required', /email verification is required/.test(api.log()), api.log().slice(-400));
+
+    // ---- register -> email -> cannot sign in -> verify once -> sign in
+    const email = `e2e_verify_${tag}@example.com`;
+    const reg = await call('POST', '/api/auth/register', { body: { email, password: PW, name: `E2E verify ${tag}`, role: 'PATIENT' } });
+    check('register 201 with verificationRequired, no token, no cookie',
+      reg.status === 201 && reg.body.verificationRequired === true && !reg.body.token && !reg.headers.get('set-cookie'), reg.body);
+    const sent = await mails(email);
+    const token = tokenOf(sent[0]);
+    check('one verification email with a link to APP_URL/verify-email', sent.length === 1 && /^http:\/\/localhost:5173\/verify-email\?token=/m.test(sent[0].text.split('\n').find((l) => l.includes('verify-email')) ?? ''), sent);
+    check('link token is 64 random hex characters', /^[0-9a-f]{64}$/.test(token ?? ''), token?.length);
+    if (db) {
+      const u = await db.user.findUnique({ where: { email }, select: { emailVerifiedAt: true, emailVerifyTokenHash: true, emailVerifyExpiresAt: true } });
+      const hours = (u.emailVerifyExpiresAt - Date.now()) / 3_600_000;
+      check('DB stores only the SHA-256 of the token, expiring in 24 h',
+        u.emailVerifiedAt === null && u.emailVerifyTokenHash === sha256(token) && u.emailVerifyTokenHash !== token && hours > 23.9 && hours <= 24, { ...u, hours });
+    }
+    const early = await call('POST', '/api/auth/login', { body: { email, password: PW } });
+    check('sign in before verifying 403 EMAIL_NOT_VERIFIED', early.status === 403 && early.body.code === 'EMAIL_NOT_VERIFIED' && !early.body.token, early.body);
+    check('wrong password for an unverified account is a plain 401 (reveals nothing)',
+      (await call('POST', '/api/auth/login', { body: { email, password: 'Wrong12345!' } })).status === 401);
+
+    const rKnown = await call('POST', '/api/auth/resend-verification', { body: { email } });
+    const rUnknown = await call('POST', '/api/auth/resend-verification', { body: { email: `nobody_${tag}@example.com` } });
+    check('resend: same 202 answer for a pending and an unknown email',
+      rKnown.status === 202 && rUnknown.status === 202 && JSON.stringify(rKnown.body) === JSON.stringify(rUnknown.body), [rKnown.body, rUnknown.body]);
+    check('resend right after registering: no second email (cooldown)', (await mails(email)).length === 1);
+    check('nothing is sent to an unknown email', (await mails(`nobody_${tag}@example.com`)).length === 0);
+
+    const v1 = await call('POST', '/api/auth/verify-email', { body: { token } });
+    check('verify-email with the token 200', v1.status === 200 && v1.body.verified === true, v1.body);
+    const v2 = await call('POST', '/api/auth/verify-email', { body: { token } });
+    check('the same link a second time 400 (single use)', v2.status === 400 && v2.body.code === 'INVALID_TOKEN', v2.body);
+    const after = await call('POST', '/api/auth/login', { body: { email, password: PW } });
+    check('sign in after verifying 200', after.status === 200 && !!after.body.token, after.body);
+    check('verified user gets the patient profile', (await call('GET', '/api/auth/me', { token: after.body.token })).body?.patientId);
+    await call('POST', '/api/auth/resend-verification', { body: { email } });
+    check('resend for a verified account sends nothing', (await mails(email)).length === 1);
+
+    // ---- accounts that must never be held back
+    const oldUser = await call('POST', '/api/auth/login', { body: { email: `e2e_patient_${tag}@example.com`, password: PW } });
+    check('account created while verification was off still signs in', oldUser.status === 200 && !!oldUser.body.token, oldUser.body);
+    const adminOn = await call('POST', '/api/auth/login', { body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } });
+    check('admin account (seeded / created by the operator) signs in', adminOn.status === 200, adminOn.body);
+
+    // ---- expired link
+    const email2 = `e2e_verify2_${tag}@example.com`;
+    await call('POST', '/api/auth/register', { body: { email: email2, password: PW, name: `E2E verify2 ${tag}`, role: 'CAREGIVER' } });
+    const token2 = tokenOf((await mails(email2))[0]);
+    if (db) {
+      await db.user.update({ where: { email: email2 }, data: { emailVerifyExpiresAt: new Date(Date.now() - 1000) } });
+      const exp = await call('POST', '/api/auth/verify-email', { body: { token: token2 } });
+      check('expired link (older than 24 h) 400', exp.status === 400 && exp.body.code === 'INVALID_TOKEN', exp.body);
+      check('still cannot sign in after the expired link', (await call('POST', '/api/auth/login', { body: { email: email2, password: PW } })).status === 403);
+      await db.user.update({ where: { email: email2 }, data: { emailVerifyExpiresAt: new Date(Date.now() - 61_000) } });
+      check('resend after the cooldown 202', (await call('POST', '/api/auth/resend-verification', { body: { email: email2 } })).status === 202);
+      const newer = await mails(email2);
+      const token3 = tokenOf(newer[1]);
+      check('a new link was emailed', newer.length === 2 && token3 && token3 !== token2, newer.length);
+      check('the old link no longer works', (await call('POST', '/api/auth/verify-email', { body: { token: token2 } })).status === 400);
+      check('the new link works', (await call('POST', '/api/auth/verify-email', { body: { token: token3 } })).status === 200);
+    } else {
+      log('database not reachable: expired-link checks skipped');
+    }
+
+    // ---- admin reset vouches for an unverified account
+    const email3 = `e2e_verify3_${tag}@example.com`;
+    await call('POST', '/api/auth/register', { body: { email: email3, password: PW, name: `E2E verify3 ${tag}`, role: 'DOCTOR' } });
+    const row = (await call('GET', '/api/admin/users', { token: adminOn.body.token })).body.users.find((u) => u.email === email3);
+    const rs = await call('POST', `/api/admin/users/${row?.id}/reset-password`, { token: adminOn.body.token });
+    const tempLogin = await call('POST', '/api/auth/login', { body: { email: email3, password: rs.body?.temporaryPassword } });
+    check('admin-reset account signs in without verifying (must change password)',
+      tempLogin.status === 200 && tempLogin.body.user?.mustChangePassword === true, { status: tempLogin.status, user: tempLogin.body?.user });
+  } finally {
+    await api.stop();
+    await rm(outbox, { recursive: true, force: true });
+  }
+}
+
 try {
   await main();
 } catch (err) {
@@ -484,5 +714,6 @@ try {
   console.error('\nE2E crashed:', err);
 }
 check('no response contained passwordHash or a bcrypt hash', hashLeaks.length === 0, hashLeaks);
+await db?.$disconnect();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

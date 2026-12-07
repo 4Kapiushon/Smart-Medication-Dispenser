@@ -4,6 +4,8 @@ export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Machine-readable reason for the web app, e.g. EMAIL_NOT_VERIFIED. */
+    public code?: string,
   ) {
     super(message);
   }

@@ -13,7 +13,9 @@ sign-in, or an `Authorization: Bearer <token>` header (for API tools and tests).
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/auth/register`, `/auth/login`, `/auth/logout` | public; roles PATIENT, CAREGIVER, DOCTOR |
+| POST | `/auth/register`, `/auth/login`, `/auth/logout` | public; roles PATIENT, CAREGIVER, DOCTOR. With `EMAIL_VERIFICATION_REQUIRED` in effect, register answers `201 { verificationRequired: true, email }` without signing in, and login of an unconfirmed account (correct password only) answers `403 { code: "EMAIL_NOT_VERIFIED" }` |
+| POST | `/auth/verify-email` | public: `{ token }` from the emailed link; `200 { verified: true }`; a used, replaced, unknown or expired (24 h) token answers `400 { code: "INVALID_TOKEN" }` |
+| POST | `/auth/resend-verification` | public: `{ email }`; always `202` with the same message, whether or not the address has an account (one email per account per 60 s, 5 requests per 15 min per IP) |
 | GET | `/auth/me` | |
 | POST | `/auth/change-password` | signed in, any role: `{ currentPassword, newPassword }`; new password 12-72 characters and different from the current one; 400 "Current password is wrong"; 204 on success; rate limited like login (30 per 15 min per IP). Other open sessions stay signed in until their token expires |
 | GET / POST | `/patients` | POST: caregiver registers a relative |
@@ -36,7 +38,7 @@ sign-in, or an `Authorization: Bearer <token>` header (for API tools and tests).
 | GET | `/patients/:id/adherence?days=7` | |
 | POST | `/devices` | admin registers a device, key shown once |
 | POST | `/devices/pair` | `{ serial, pairingCode, patientId }`; one device per patient (409 if another is paired) |
-| GET | `/patients/:id/device` | paired, online, last seen |
+| GET | `/patients/:id/device` | `paired`, `status` (`online` / `offline` / `unpaired`), `online`, `secondsSinceSeen` (null if never seen), `onlineWindowSec` (120), `serial`, `lastSeenAt`, `firmwareVersion`. Online = heard from within 120 s, decided by the server |
 | DELETE | `/patients/:id/device` | unpair (edit access); returns a NEW pairing code once |
 | GET | `/notifications`, POST `/notifications/:id/read` | |
 | GET | `/push/public-key` | public: `{ publicKey }` (VAPID), `null` when Web Push is off |

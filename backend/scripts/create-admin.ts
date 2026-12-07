@@ -25,10 +25,16 @@ async function main() {
     }
     const passwordHash = await bcrypt.hash(input.password, 12);
     if (existing) {
-      await prisma.user.update({ where: { id: existing.id }, data: { passwordHash } });
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: { passwordHash, emailVerifiedAt: existing.emailVerifiedAt ?? new Date() },
+      });
       console.log(`[create-admin] password of admin ${input.email} was reset.`);
     } else {
-      await prisma.user.create({ data: { email: input.email, name: input.name, role: 'ADMIN', passwordHash } });
+      // created by the operator: no email verification needed
+      await prisma.user.create({
+        data: { email: input.email, name: input.name, role: 'ADMIN', passwordHash, emailVerifiedAt: new Date() },
+      });
       console.log(`[create-admin] admin ${input.email} created.`);
     }
   } finally {

@@ -59,15 +59,32 @@ export function useLogin() {
   });
 }
 
+/** With EMAIL_VERIFICATION_REQUIRED the account is created but not signed in until the email is confirmed. */
+export type RegisterResponse = AuthResponse | { verificationRequired: true; email: string };
+
 export function useRegister() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { email: string; password: string; name: string; role: Role; timezone?: string }) =>
-      api<AuthResponse>('POST', '/auth/register', body),
+      api<RegisterResponse>('POST', '/auth/register', body),
     onSuccess: (data) => {
+      if ('verificationRequired' in data) return;
       qc.clear();
       qc.setQueryData<Me>(['me'], { user: data.user, patientId: data.patientId ?? null });
     },
+  });
+}
+
+export function useVerifyEmail() {
+  return useMutation({
+    mutationFn: (token: string) => api<{ verified: true }>('POST', '/auth/verify-email', { token }),
+  });
+}
+
+/** The answer is the same whether or not the address has an account. */
+export function useResendVerification() {
+  return useMutation({
+    mutationFn: (email: string) => api<{ message: string }>('POST', '/auth/resend-verification', { email }),
   });
 }
 

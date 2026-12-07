@@ -4,17 +4,28 @@ How the software is tested, the latest results, and what has not been verified y
 
 ## Latest results
 
-Measured on **2026-12-05** on a local stack (never against production), with the code that is now on
-`main` (commit `6c85fb6`; the end-to-end and Playwright runs were done on the `feat/admin-users` branch,
-which has exactly the same files).
+Measured on **2026-12-07** on a local stack (never against production), on the
+`feat/webapp-improvements` branch (device online badge, Today empty state, pairing placeholders, show/hide
+password, optional email verification).
 
 | Test | Result |
 |---|---|
-| Unit tests (`npm test` in `backend/`) | **47 passed**, 0 failed |
-| API end-to-end test (`npm run e2e`, with `MISSED_GRACE_MIN=2` so the dose-timing part runs) | **180 checks passed**, 0 failed |
-| Playwright, project `desktop` | **10 passed** |
-| Playwright, project `pwa` (phone notifications) | 3 skipped: they run only when the API has VAPID keys |
+| Unit tests (`npm test` in `backend/`) | **62 passed**, 0 failed |
+| API end-to-end test, default settings (`npm run e2e`, dose-timing part skipped) | **195 passed, 1 failed** (see below) |
+| API end-to-end test with `MISSED_GRACE_MIN=2` (dose-timing part runs) | **216 passed, 2 failed** (see below) |
+| Playwright, project `desktop` | **14 passed** |
+| Playwright, projects `pwa` and `prod` | 6 skipped: `pwa` runs only when the API has VAPID keys, `prod` only with `PROD_URL` |
 | Type check and lint (`npm run typecheck`, `npm run lint`) | pass |
+
+The failed API checks are not caused by this branch:
+
+- *doses regenerated for the new slot* depends on the weekday and time of the run: it moves a Sun/Mon/Sat
+  schedule to the Evening slot and expects a planned dose in the next 3 days. On a Monday after the
+  Evening time there is none (the next planned days are Tue-Thu). It passes at other times.
+- *KPI reminder delay measured (0-120 s)* looks at all reminders of the last 7 days in the development
+  database. When the API was started after a break, it caught up reminders for doses due in the previous
+  hour, up to 59 minutes late, which pushes p95 above 120 s. On a database where the API ran without gaps
+  it passes.
 
 Measured by the team on the live Railway site, 2026-12-05: API response time median about **19 ms**
 (Administration page, key figures).
@@ -24,6 +35,9 @@ Measured by the team on the live Railway site, 2026-12-05: API response time med
 | Feature | State |
 |---|---|
 | Register / login, roles (patient, caregiver, doctor, admin), change password | built, e2e tested, **live** |
+| Show/hide password button (Sign in, Register, Account) | built, Playwright tested |
+| Email verification (`EMAIL_VERIFICATION_REQUIRED`, off by default) | built, e2e tested with a mocked mailer; **not tested with real SMTP** |
+| Dispenser online/offline badge (Today, Dispenser, caregiver overview) | built, unit, e2e and Playwright tested |
 | Admin user list and password reset (forced change at next sign-in) | built, e2e and Playwright tested |
 | Caregiver invite codes and care links | built, e2e tested |
 | Medications, schedules, slot times (Morning/Noon/Evening/Night) | built, e2e tested |
@@ -65,14 +79,22 @@ From `frontend/`:
 
 ## Unit tests
 
-`npm test` in `backend/`. They cover time zones, dose times, device state rules, the change-password and
-admin-reset rules, and notification delivery with mocked senders. The notifier tests use the development
+`npm test` in `backend/`. They cover time zones, dose times, device state rules, the dispenser
+online/offline calculation (just inside and just outside the 120 s window, never seen), the email
+verification link rules (hash only, 24 h expiry, resend cooldown, refusing to switch on without email), the
+change-password and admin-reset rules, and notification delivery with mocked senders. The notifier tests use the development
 database and are skipped when it is not running.
 
 ## API end-to-end test
 
 `backend/tests/e2e.mjs` calls every endpoint of a **running** API (web API and device API), including
-permission and error cases, and plays the dispenser itself. Each run creates its own users, patients and
+permission and error cases, and plays the dispenser itself. It also checks the dispenser badge data
+(online / offline / never seen / unpaired) and email verification: with the default settings (off, nothing
+changes) and, on a **second API it starts itself** with `EMAIL_VERIFICATION_REQUIRED=1` and a mocked mailer
+(`MAIL_OUTBOX_DIR`, emails written to a temporary folder), the full flow: no sign-in before confirming, the
+link works once, an expired link is refused, resend reveals nothing, and existing, admin and reset accounts
+are never held back. A few checks move timestamps directly in the development database (`DATABASE_URL`);
+they are skipped when it cannot be reached. Each run creates its own users, patients and
 devices with unique emails and serials. Only the seeded admin account (`npm run seed`) is reused.
 
 ```bash
@@ -99,7 +121,9 @@ API_URL=http://localhost:4001 npm run e2e     # another server
 `npm run test:e2e` in `frontend/`. Projects:
 
 - `desktop`: walkthrough of every page as patient, doctor, caregivers and admin, changing the password on
-  the Account page, and the admin password reset. Uses the dev server on :5173.
+  the Account page, the admin password reset, the Today empty state (which buttons appear with and without
+  medications or a paired dispenser), the dispenser badge, the pairing placeholders and the show/hide
+  password button (mouse and keyboard). Uses the dev server on :5173.
 - `pwa`: phone notifications in the **built** app, served by `vite preview` on :4173 (started automatically).
   Skipped unless the API has VAPID keys. Headless test browsers cannot subscribe to a real push service,
   so `PushManager.subscribe` is stubbed here.

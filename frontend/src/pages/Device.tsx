@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useDevice, usePairDevice, useUnpairDevice } from '../api/hooks';
+import { DeviceBadge } from '../components/DeviceBadge';
 import { ScopedTitle } from '../components/ScopedTitle';
 import { Button, Card, ConfirmButton, ErrorBox, InfoBox, QueryState, SuccessBox, TextField } from '../components/ui';
 import { t } from '../i18n';
@@ -20,11 +21,23 @@ function PairForm() {
   return (
     <form onSubmit={submit}>
       <p className="mb-4 text-lg">{t('device.pairingHint')}</p>
-      <TextField label={t('device.serial')} value={serial} onChange={setSerial} required minLength={3} maxLength={64} />
+      {/* Serials are set by the admin when the dispenser is registered (the simulator is SIM-0001).
+          Pairing codes come from randomCode(8) in backend/src/lib/crypto.ts: 8 characters, A-Z and 2-9
+          without 0, O, 1 and I. */}
+      <TextField
+        label={t('device.serial')}
+        value={serial}
+        onChange={setSerial}
+        required
+        minLength={3}
+        maxLength={64}
+        placeholder={t('device.serialPlaceholder')}
+      />
       <TextField
         label={t('device.pairingCode')}
         value={code}
         onChange={(v) => setCode(v.toUpperCase())}
+        placeholder={t('device.codePlaceholder')}
         required
         minLength={4}
         maxLength={20}
@@ -62,6 +75,11 @@ export default function DevicePage() {
 
       <Card>
         <QueryState query={device}>
+          {d && (
+            <p className="mb-4">
+              <DeviceBadge device={d} />
+            </p>
+          )}
           {d && !d.paired && (
             <>
               <p className="mb-4 text-2xl">{t('device.notPaired')}</p>
@@ -73,16 +91,6 @@ export default function DevicePage() {
               <h2 className="text-2xl font-bold">{t('device.paired')}</h2>
               <p className="mt-2 text-xl">
                 {t('device.serial')}: <strong className="font-mono">{d.serial}</strong>
-              </p>
-              <p className="mt-3">
-                <span
-                  className={`inline-flex items-center gap-2 rounded-full border-2 px-4 py-1 text-xl font-bold ${
-                    d.online ? 'border-green-800 bg-green-100 text-green-950' : 'border-red-800 bg-red-100 text-red-950'
-                  }`}
-                >
-                  <span aria-hidden="true">{d.online ? '●' : '○'}</span>
-                  {d.online ? t('device.online') : t('device.offline')}
-                </span>
               </p>
               <p className="mt-3 text-lg">
                 {d.lastSeenAt
