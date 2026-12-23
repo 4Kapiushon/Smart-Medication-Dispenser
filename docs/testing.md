@@ -21,7 +21,8 @@ The failed API checks are not caused by this branch:
 
 - *doses regenerated for the new slot* depends on the weekday and time of the run: it moves a Sun/Mon/Sat
   schedule to the Evening slot and expects a planned dose in the next 3 days. On a Monday after the
-  Evening time there is none (the next planned days are Tue-Thu). It passes at other times.
+  Evening time, and all of Tuesday, there is none. Fixed after this run: the test now picks weekdays
+  relative to today.
 - *KPI reminder delay measured (0-120 s)* looks at all reminders of the last 7 days in the development
   database. When the API was started after a break, it caught up reminders for doses due in the previous
   hour, up to 59 minutes late, which pushes p95 above 120 s. On a database where the API ran without gaps

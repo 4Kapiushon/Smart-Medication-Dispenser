@@ -76,7 +76,9 @@ Response: `{ "applied": true, "status": "DISPENSED" }`. `applied: false` means t
 **How is "taken" confirmed? [CONFIRM]** Options: a button on the device, a sensor that detects the pill being removed, or only through the web app. Software cannot claim a sensor exists until EEE confirms it. Until then `dispensed` does **not** count as taken.
 
 ### `POST /device/v1/heartbeat`
-"I am alive". Send every 30-60 s or with each schedule poll.
+"I am alive". Send every 30-60 s or with each schedule poll; **30 s is recommended**. The website shows the
+dispenser as offline when it has heard nothing for 120 s, so at 60 s a single missed heartbeat can already
+show it as offline for a moment.
 
 ```json
 { "firmwareVersion": "0.3.1", "message": "optional free text for the log" }

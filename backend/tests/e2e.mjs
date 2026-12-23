@@ -279,8 +279,13 @@ async function main() {
   await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { strength: '5 mg' } });
   check('empty string also clears', (await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { strength: '' } })).body.medication?.strength === null);
   check('name cannot be cleared 400', (await req('PUT', `/api/medications/${medId}`, { token: patient.token, body: { name: null } })).status === 400);
-  const sch = await req('POST', `/api/medications/${medId}/schedules`, { token: patient.token, body: { slot: 'NIGHT', doseAmount: 2, daysOfWeek: [6, 0, 1, 1] } });
-  check('create schedule 201 (days deduplicated, sorted)', sch.status === 201 && JSON.stringify(sch.body.schedule.daysOfWeek) === '[0,1,6]', sch.body);
+  // Weekdays relative to today (patient time), so doses always fall inside the planning horizon whatever day
+  // the test runs. Sent unsorted with a duplicate; the API must store them sorted and unique.
+  const today = new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date())}T00:00:00Z`).getUTCDay();
+  const [in1, in2, in4] = [1, 2, 4].map((n) => (today + n) % 7);
+  const sortedDays = JSON.stringify([in1, in2, in4].sort((a, b) => a - b));
+  const sch = await req('POST', `/api/medications/${medId}/schedules`, { token: patient.token, body: { slot: 'NIGHT', doseAmount: 2, daysOfWeek: [in4, in1, in2, in2] } });
+  check('create schedule 201 (days deduplicated, sorted)', sch.status === 201 && JSON.stringify(sch.body.schedule.daysOfWeek) === sortedDays, sch.body);
   const schId = sch.body.schedule?.id;
   const dosesOf = async (id) => (await req('GET', `/api/patients/${P}/doses`, { token: patient.token })).body.doses.filter((d) => d.medication.id === id);
   const d1 = await dosesOf(medId);
@@ -288,7 +293,7 @@ async function main() {
   check('list schedules', (await req('GET', `/api/medications/${medId}/schedules`, { token: caregiver.token })).body.schedules?.length === 1);
   check('endDate before startDate 400', (await req('POST', `/api/medications/${medId}/schedules`, { token: patient.token, body: { slot: 'NIGHT', startDate: '2026-12-10', endDate: '2026-12-01' } })).status === 400);
   const upd = await req('PUT', `/api/schedules/${schId}`, { token: patient.token, body: { slot: 'EVENING' } });
-  check('update schedule keeps days', upd.status === 200 && upd.body.schedule.slot === 'EVENING' && JSON.stringify(upd.body.schedule.daysOfWeek) === '[0,1,6]', upd.body);
+  check('update schedule keeps days', upd.status === 200 && upd.body.schedule.slot === 'EVENING' && JSON.stringify(upd.body.schedule.daysOfWeek) === sortedDays, upd.body);
   const d2 = await dosesOf(medId);
   check('doses regenerated for the new slot', d2.length >= 1 && d2.every((d) => d.slot === 'EVENING'), d2);
   check('delete schedule 204', (await req('DELETE', `/api/schedules/${schId}`, { token: patient.token })).status === 204);

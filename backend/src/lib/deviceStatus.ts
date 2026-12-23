@@ -1,6 +1,7 @@
 /**
- * A dispenser sends POST /device/v1/heartbeat every 30-60 s. It counts as online when the server heard
- * from it within this window: two missed heartbeats in a row are tolerated before it shows as offline.
+ * A dispenser sends POST /device/v1/heartbeat every 30-60 s (30 s recommended). It counts as online when the
+ * server heard from it within this window. At 30 s, two missed heartbeats in a row are tolerated; at 60 s,
+ * one missed heartbeat plus a small delay already shows it as offline.
  */
 export const DEVICE_ONLINE_WINDOW_SEC = 120;
 

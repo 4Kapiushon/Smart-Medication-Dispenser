@@ -82,7 +82,7 @@ export const en = {
   'auth.checkEmailExpiry': 'The link works once and expires after 24 hours. Nothing arrived? Look in your spam folder or send a new link.',
   'auth.resend': 'Send a new link',
   'auth.resending': 'Sending…',
-  'auth.resent': 'If this address still needs confirming, a new link is on its way. Only the newest link works.',
+  'auth.resent': 'If this address still needs confirming, a link is on its way. A new one is sent at most once a minute: if nothing arrives, wait a minute and try again. Only the newest link works.',
   'auth.verifyTitle': 'Confirm your email',
   'auth.verifyIntro': 'Press the button to confirm your email address.',
   'auth.verifyButton': 'Confirm my email',

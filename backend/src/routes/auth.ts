@@ -167,7 +167,10 @@ router.post(
         await sendVerificationLink(user);
       }
     }
-    res.status(202).json({ message: 'If this address has an account that still needs confirming, a new link is on its way.' });
+    res.status(202).json({
+      message:
+        'If this address has an account that still needs confirming, a link is on its way. A new one is sent at most once a minute.',
+    });
   }),
 );
 
